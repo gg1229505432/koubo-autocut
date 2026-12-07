@@ -43,8 +43,8 @@ from urllib.parse import parse_qs, quote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True               # 不在程序文件夹里生成 __pycache__
-os.environ["PATH"] = os.pathsep.join(
-    ["/opt/homebrew/bin", "/usr/local/bin", os.environ.get("PATH", "")])
+import plat  # noqa: E402
+plat.setup()
 
 import asr  # noqa: E402
 import matte  # noqa: E402
@@ -81,18 +81,18 @@ def matte_clear():
             p.wait(timeout=3)
         except subprocess.TimeoutExpired:
             p.kill()
-    shutil.rmtree(job["dir"], ignore_errors=True)
+    plat.rmtree(job["dir"])
 
 
 def sweep():
     """上次没来得及删的临时文件（强制关机、被强杀）：名字里带着进程号，那个进程已经不在了就删掉。"""
     for d in glob.glob(os.path.join(tempfile.gettempdir(), "autocut_*")):
         try:
-            os.kill(int(os.path.basename(d).split("_")[2]), 0)
-        except ProcessLookupError:
-            shutil.rmtree(d, ignore_errors=True) if os.path.isdir(d) else _rm(d)
-        except (ValueError, IndexError, PermissionError):
-            pass
+            pid = int(os.path.basename(d).split("_")[2])
+        except (ValueError, IndexError):
+            continue
+        if not plat.pid_alive(pid):
+            plat.rmtree(d) if os.path.isdir(d) else _rm(d)
 
 
 def cleanup():
@@ -107,10 +107,10 @@ def matte_run(job, quality, fps, fmt):
     st = job["st"]
     log = os.path.join(job["dir"], "log.txt")
     try:
-        with open(log, "w") as lf:
+        with open(log, "w", encoding="utf-8") as lf:
             p = job["proc"] = subprocess.Popen(
                 [sys.executable, os.path.join(HERE, "matte.py"), "--worker", job["src"], job["out"], quality, fps, fmt],
-                stdout=subprocess.PIPE, stderr=lf, text=True)
+                stdout=subprocess.PIPE, stderr=lf, **plat.TEXT)
             for line in p.stdout:
                 try:
                     d = json.loads(line)
@@ -131,7 +131,7 @@ def matte_run(job, quality, fps, fmt):
         else:
             err = last.get("error")
             if not err:
-                with open(log, errors="ignore") as f:
+                with open(log, encoding="utf-8", errors="ignore") as f:
                     tail = [x for x in f.read().strip().splitlines() if x.strip()]
                 err = tail[-1] if tail else "抠像进程出错"
             st.update(state="error", error=err)
@@ -140,14 +140,11 @@ def matte_run(job, quality, fps, fmt):
         traceback.print_exc()
         st.update(state="error", error=str(e))
     if st["state"] != "done":
-        shutil.rmtree(job["dir"], ignore_errors=True)
+        plat.rmtree(job["dir"])
 
 
 def _rm(p):
-    try:
-        os.remove(p)
-    except OSError:
-        pass
+    plat.rm(p)
 
 
 class H(SimpleHTTPRequestHandler):
@@ -179,7 +176,7 @@ class H(SimpleHTTPRequestHandler):
         if u.path == "/api/asr":
             return self._json(200, {"ok": asr.available()})
         if u.path == "/api/matte":
-            return self._json(200, {"ok": matte.available(), "model": matte.model_ready()})
+            return self._json(200, {"ok": matte.available(), "model": matte.model_ready(), "hevc": matte.HEVC_OK})
         if u.path in ("/api/matte/status", "/api/matte/file"):
             job = MJ["job"]
             if not job or job["id"] != (parse_qs(u.query).get("id") or [""])[0]:
@@ -213,7 +210,7 @@ class H(SimpleHTTPRequestHandler):
 
     def _matte_start(self, u):
         if not matte.available():
-            return self._json(500, {"error": "抠像需要 PyTorch 和 ffmpeg：终端运行 pip3 install torch；brew install ffmpeg"})
+            return self._json(500, {"error": "抠像需要 PyTorch 和 ffmpeg：" + matte.INSTALL_HINT})
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         quality = q.get("quality") if q.get("quality") in matte.LONG_SIDE else "fine"
         fmt = q.get("fmt") if q.get("fmt") in matte.BYTES_PX else "prores"
@@ -280,7 +277,7 @@ class H(SimpleHTTPRequestHandler):
         if u.path != "/api/transcribe":
             return self._json(404, {"error": "没有这个接口"})
         if not asr.available():
-            return self._json(500, {"error": "没装语音识别：终端运行 pip3 install mlx-whisper"})
+            return self._json(500, {"error": "没装语音识别：" + asr.INSTALL_HINT})
         name = (parse_qs(u.query).get("name") or ["video.mp4"])[0]
         ext = os.path.splitext(name)[1] or ".mp4"
         n = int(self.headers.get("Content-Length") or 0)
@@ -303,7 +300,7 @@ class H(SimpleHTTPRequestHandler):
                 print(f"识别字幕：{name}", flush=True)
                 p = CUR["proc"] = subprocess.Popen(
                     [sys.executable, os.path.join(HERE, "asr.py"), "--worker", tmp, out],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **plat.TEXT)
                 while p.poll() is None:
                     try:
                         p.wait(timeout=0.3)
@@ -334,8 +331,8 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     sweep()
     atexit.register(cleanup)
-    for sig in (signal.SIGTERM, signal.SIGHUP):      # 关掉终端窗口时也把抠像停掉、临时文件删掉
-        signal.signal(sig, lambda *_: sys.exit(0))
+    plat.on_console_close(cleanup)                   # Windows：点 × 关窗口时也清
+    plat.on_stop(lambda *_: sys.exit(0))             # 关掉终端窗口时也把抠像停掉、临时文件删掉
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"本地服务已启动：http://127.0.0.1:{PORT}/", flush=True)
     try:

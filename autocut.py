@@ -28,13 +28,16 @@
 import json
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
 import sys
 
 sys.dont_write_bytecode = True      # 不在程序文件夹里生成 __pycache__
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import plat  # noqa: E402
+
+plat.setup()                        # 找 ffmpeg（程序文件夹里的 bin/ 优先）、统一用 UTF-8
 
 DEFAULT_CONFIG = {
     "rt_cover": 0.75,           # 旧的一遍至少有这么多被后面那遍覆盖，才算重说
@@ -66,13 +69,8 @@ def find_bin(name):
     p = shutil.which(name)
     if p:
         return p
-    home = os.path.expanduser("~")
-    for d in ("/opt/homebrew/bin", "/usr/local/bin", home + "/homebrew/bin",
-              home + "/.homebrew/bin", "/opt/local/bin"):
-        cand = os.path.join(d, name)
-        if os.path.exists(cand):
-            return cand
-    sys.exit(f"找不到 {name}。请先安装：brew install ffmpeg")
+    how = "双击「安装可选功能.bat」，或运行 winget install Gyan.FFmpeg" if plat.IS_WIN else "brew install ffmpeg"
+    sys.exit(f"找不到 {name}。请先安装：{how}")
 
 
 def load_config():
@@ -133,6 +131,10 @@ try:
     import asr
 except ImportError:
     asr = None
+try:
+    import numpy  # noqa: F401
+except ImportError:
+    sys.exit("缺少 numpy。" + ("双击「安装可选功能.bat」选 4" if plat.IS_WIN else "双击「安装可选功能.command」选 4") + "，或运行 pip install numpy")
 import align
 import retake
 
@@ -145,7 +147,7 @@ def asr_available():
 def probe_duration(ffprobe, video):
     out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration",
                           "-of", "default=nw=1:nk=1", video],
-                         capture_output=True, text=True)
+                         capture_output=True, **plat.TEXT)
     return float(out.stdout.strip())
 
 
@@ -153,7 +155,7 @@ def detect_silence(ffmpeg, video, cfg):
     cmd = [ffmpeg, "-hide_banner", "-nostats", "-i", video, "-vn",
            "-af", f"silencedetect=noise={cfg['silence_db']}dB:d={cfg['silence_min']}",
            "-f", "null", "-"]
-    err = subprocess.run(cmd, capture_output=True, text=True).stderr
+    err = subprocess.run(cmd, capture_output=True, **plat.TEXT).stderr
     sil, cur = [], None
     for line in err.splitlines():
         m = re.search(r"silence_start: ([\d.]+)", line)
@@ -291,7 +293,7 @@ def probe_video(ffprobe, path):
     """画面显示尺寸（考虑手机竖拍的旋转）、帧率字符串。"""
     r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=width,height,r_frame_rate:stream_side_data=rotation",
-                        "-of", "json", path], capture_output=True, text=True)
+                        "-of", "json", path], capture_output=True, **plat.TEXT)
     st = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
     w, h = int(st.get("width", 1920)), int(st.get("height", 1080))
     rot = next((abs(int(d.get("rotation", 0))) for d in st.get("side_data_list", []) if "rotation" in d), 0)
@@ -341,7 +343,7 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
     def run(job):
         if stopped[0]:
             return None
-        p = subprocess.Popen(job[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        p = subprocess.Popen(job[1], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **plat.TEXT)
         live.add(p)
         err = p.communicate()[1]
         live.discard(p)
@@ -371,11 +373,11 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
             sys.exit("ffmpeg 渲染失败，错误信息见上。")
         lst = os.path.join(tmp, "list.txt")
         with open(lst, "w", encoding="utf-8") as f:
-            f.writelines(f"file '{seg}'\n" for seg, _ in jobs)
+            f.writelines("file '%s'\n" % seg.replace("\\", "/") for seg, _ in jobs)   # Windows 的反斜杠换成 /
         r = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst,
                             "-map", "0:v", "-map", "0:a?", "-c:v", "copy",
                             "-c:a", "aac", "-b:a", cfg["audio_bitrate"],
-                            "-movflags", "+faststart", whole], capture_output=True, text=True)
+                            "-movflags", "+faststart", whole], capture_output=True, **plat.TEXT)
         if r.returncode != 0:
             print(r.stderr[-3000:])
             sys.exit("ffmpeg 拼接失败，错误信息见上。")
@@ -390,7 +392,7 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
                 pass
         raise
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)   # 完成、出错、中断，临时文件都删
+        plat.rmtree(tmp)                         # 完成、出错、中断，临时文件都删
 
 
 def sweep_tmp():
@@ -399,17 +401,11 @@ def sweep_tmp():
     import tempfile
     for d in glob.glob(os.path.join(tempfile.gettempdir(), "autocut_*")):
         try:
-            os.kill(int(os.path.basename(d).split("_")[2]), 0)
-        except ProcessLookupError:
-            if os.path.isdir(d):
-                shutil.rmtree(d, ignore_errors=True)
-            else:
-                try:
-                    os.remove(d)
-                except OSError:
-                    pass
-        except (ValueError, IndexError, PermissionError):
-            pass
+            pid = int(os.path.basename(d).split("_")[2])
+        except (ValueError, IndexError):
+            continue
+        if not plat.pid_alive(pid):
+            plat.rmtree(d) if os.path.isdir(d) else plat.rm(d)
 
 
 def write_outputs(base, segs, blocks, clips, mode, cfg, defer=False):
@@ -477,7 +473,7 @@ def write_files(todo):
 def pick_files(args):
     if not args:
         print("把视频拖进这个窗口（可以多段；有剪映字幕可以一起拖，没有会在本机自动识别），然后回车：")
-        args = shlex.split(input("> ").strip())
+        args = plat.split_paths(input("> ").strip())
     videos = sorted({a for a in args if os.path.splitext(a)[1].lower() in VIDEO_EXT},
                     key=natural_key)
     srts = [a for a in args if a.lower().endswith(".srt")]
@@ -495,7 +491,7 @@ def pick_files(args):
         else:
             tip = "覆盖全部视频的 .srt（或每段一个）" if len(videos) > 1 else "剪映导出的 .srt"
             print(f"没找到同名字幕，把{tip}拖进来，然后回车：")
-            srts = [a for a in shlex.split(input("> ").strip()) if a.lower().endswith(".srt")]
+            srts = [a for a in plat.split_paths(input("> ").strip()) if a.lower().endswith(".srt")]
     srts = [p for p in srts if os.path.exists(p)]
     if not srts:
         sys.exit("没有字幕文件，无法剪辑。")
@@ -562,8 +558,7 @@ def main():
 
 
 if __name__ == "__main__":
-    for _sig in (signal.SIGTERM, signal.SIGHUP):     # 关掉终端窗口也按"中断"处理：临时文件和半截成片照样删
-        signal.signal(_sig, lambda *_: sys.exit("\n已中断。"))
+    plat.on_stop(lambda *_: sys.exit("\n已中断。"))   # 关掉终端窗口也按"中断"处理：临时文件和半截成片照样删
     try:
         main()
     except KeyboardInterrupt:

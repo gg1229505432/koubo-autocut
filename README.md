@@ -57,39 +57,98 @@ flowchart TD
 
 | | 本地网页版（推荐） | 命令行版 |
 |---|---|---|
-| 怎么启动 | 双击 `启动网页版.command` | 双击 `启动命令行版.command`，或 `python3 autocut.py` |
+| 怎么启动 | 双击 `启动网页版`（`.command` 或 `.bat`） | 双击 `启动命令行版`，或 `python3 autocut.py` |
 | 适合 | 想先预览、手动改、让 AI 复查 | 批量处理，拖进去直接出成片 |
 | 导出方式 | 浏览器内编码，不需要 ffmpeg | ffmpeg 渲染 |
 | 人物抠像 | 页面上一个按钮 | `python3 matte.py 成片.mp4` |
 
 ## 快速开始
 
-### 环境要求
+支持 **macOS** 和 **Windows 10 / 11**。
 
-目前只在 **macOS（Apple 芯片）** 上测试过。
+### 方式一：下载懒人包（推荐）
 
-| 需要什么 | 用在哪 | 怎么装 |
+懒人包里自带一份 Python，解压后双击就能用，不用先装任何东西。到 [Releases 页面](https://github.com/gg1229505432/koubo-autocut/releases/latest) 下载对应的压缩包：
+
+| 你的电脑 | 下载哪个 | 大小 |
 |---|---|---|
-| Python 3.9 或更高 | 启动本地服务 | macOS 一般已有；没有就 `brew install python` |
-| Chrome 浏览器 | 网页版的预览和导出 | 启动器会优先用 Chrome；Safari 没测过 |
-| ffmpeg（可选） | 本机识别、命令行版、人物抠像 | `brew install ffmpeg` |
-| mlx-whisper（可选） | 本机识别字幕、校准下刀点 | `pip3 install mlx-whisper` |
-| PyTorch（可选） | 人物抠像 | `pip3 install torch` |
+| Windows 10 / 11（64 位） | `koubo-autocut-windows-x64.zip` | 约 27 MB |
+| Mac，苹果芯片（M1 及以后） | `koubo-autocut-macos-arm64.zip` | 约 37 MB |
+| Mac，Intel 芯片 | `koubo-autocut-macos-x64.zip` | 约 41 MB |
 
-可选的几项都不装也能用：拖入视频和 SRT 字幕，就可以判重、预览、导出成片。没装的功能在页面上不会出现对应的按钮。
+**Windows**
 
-### 安装和启动
+1. 把压缩包解压到一个固定的位置。不要直接在压缩包里双击。
+2. 双击 `启动网页版.bat`，浏览器会自动打开操作页面。
+3. 如果弹出蓝色的「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。
+
+**macOS**
+
+1. 双击压缩包解压，把文件夹拖到一个固定的位置（比如「文稿」）。
+2. 双击 `启动网页版.command`。第一次会被系统拦住，提示无法验证开发者：
+   - macOS 15 及以上：打开「系统设置 → 隐私与安全性」，往下翻，点「仍要打开」。
+   - 更早的系统：右键这个文件 → 打开 → 再点「打开」。
+3. 只需要放行这一次，之后直接双击。
+
+打开之后，点页面上的「**用示例试试**」，可以马上看到一条 17 秒示例的剪辑结果。用完把那个终端（黑色）窗口关掉，本地服务就停了。
+
+### 安装可选功能
+
+只用懒人包本身，就可以拖入视频和 SRT 字幕，判重、预览、导出成片。下面三样是可选的，体积比较大，所以没有放进包里。需要时双击 `安装可选功能.bat`（Windows）或 `安装可选功能.command`（macOS），按提示输入数字选择：
+
+| 功能 | 装的是什么 | 下载量 |
+|---|---|---|
+| 本机识别字幕、校准下刀点 | 语音识别引擎，第一次识别时再下载模型 | 引擎约 0.2 GB，模型约 1.6 GB |
+| 人物抠像 | PyTorch，第一次抠像时再下载模型 | 0.2～2.5 GB（见下表），模型 103 MB |
+| ffmpeg | 命令行版和人物抠像要用 | 约 90 MB |
+
+- 安装时会问要不要用国内镜像。下载慢或连不上时选「是」。
+- 装完后关掉启动窗口重新打开，页面上才会出现对应的按钮。
+- 这些都装在程序文件夹自带的 Python 里，不影响电脑上其他软件。删掉整个文件夹就卸载干净了（模型文件除外，位置见[隐私与缓存](#隐私与缓存)）。
+
+### macOS 和 Windows 的差别
+
+剪辑规则、网页界面和导出的成片完全一样，差别只在可选功能上：
+
+| | macOS（苹果芯片） | Windows |
+|---|---|---|
+| 浏览器 | Chrome | Chrome 或系统自带的 Edge |
+| 本机识别引擎 | mlx-whisper，用时约为视频时长的 1/10 | faster-whisper。有英伟达显卡时用显卡；没有就用 CPU，会慢不少 |
+| 人物抠像 | 用苹果芯片的显卡 | 有英伟达显卡时装显卡版 PyTorch（约 2.5 GB）；没有就装 CPU 版（约 0.2 GB），能用但很慢 |
+| 透明视频格式 | ProRes 4444、HEVC 透明 | 只有 ProRes 4444 |
+
+Intel 芯片的 Mac 和 Windows 一样用 faster-whisper 和 CPU。
+
+Windows 版每次发布前，会由自动构建在一台真实的 Windows 机器上跑一遍自测：解压、启动、渲染成片、本机识别、人物抠像（CPU）。显卡加速的部分自动构建测不到。文中的速度数字都是在 M1 Pro 上测的，Windows 上的速度取决于你的显卡。
+
+### 方式二：从源码运行
+
+适合已经装了 Python 3.9 或更高版本的用户。
 
 ```bash
 git clone https://github.com/gg1229505432/koubo-autocut.git
 ```
 
-1. 进入文件夹，右键 `启动网页版.command` → 打开 → 再点「打开」。macOS 第一次运行会拦一下，以后直接双击就行。
-2. 浏览器会自动打开 `http://127.0.0.1:8765/`。
-3. 点「**用示例试试**」，可以马上看到一条 17 秒示例的剪辑结果。
-4. 用完把那个终端窗口关掉，本地服务就停了。
+进入文件夹后和懒人包的用法一样：双击 `启动网页版.bat` 或 `启动网页版.command`。启动脚本会先找程序文件夹里自带的 Python，没有就用系统里装的。可选功能也可以自己装：
 
-第一次用本机识别时会联网下载约 1.6 GB 的 Whisper 模型，第一次用人物抠像时会下载 103 MB 的抠像模型，之后断网也能用。
+| 功能 | macOS（苹果芯片） | Windows |
+|---|---|---|
+| 本机识别 | `pip3 install mlx-whisper` | `pip install faster-whisper` |
+| 人物抠像 | `pip3 install torch` | `pip install torch`（显卡版见 [PyTorch 官网](https://pytorch.org/get-started/locally/)） |
+| ffmpeg | `brew install ffmpeg` | `winget install Gyan.FFmpeg` |
+
+<details>
+<summary>自己打懒人包</summary>
+
+```bash
+python3 tools/build_release.py windows       # 任何系统上都能打
+python3 tools/build_release.py macos-arm64   # 要在 Mac 上打
+python3 tools/build_release.py macos-x64
+```
+
+压缩包生成在 `dist/`。推送一个 `v` 开头的标签（比如 `v1.0.0`）时，GitHub Actions 会自动打包、自测，并把三个压缩包发布到 Releases 页面，流程见 [`.github/workflows/release.yml`](.github/workflows/release.yml)。
+
+</details>
 
 ## 使用指南（网页版）
 
@@ -246,7 +305,7 @@ sequenceDiagram
 |---|---|---|
 | 精细度 | **精细**（默认）/ 标准 | 精细的头发边缘更干净，尤其是头发后面有深色东西的时候；标准快一倍左右 |
 | 帧率 | **和成片一样**（默认）/ 30 帧 | 成片是 60 帧而你的时间线是 30 帧时选 30：快一倍，文件小一半 |
-| 格式 | **ProRes 4444**（默认）/ HEVC 透明 | ProRes 4444 是剪辑软件通用的透明视频格式，文件大；HEVC 透明小很多，苹果系软件支持，别的软件不一定认，用之前先拿一小段试 |
+| 格式 | **ProRes 4444**（默认）/ HEVC 透明 | ProRes 4444 是剪辑软件通用的透明视频格式，文件大；HEVC 透明小很多，只有 Mac 能导出，苹果系软件支持，别的软件不一定认，用之前先拿一小段试 |
 
 ### 速度和文件大小
 
@@ -264,7 +323,8 @@ sequenceDiagram
 - 适合人坐着说话、机位固定的口播。轮廓、脸、手都比较干净，手里拿的麦克风会跟着人一起留下。
 - 头发是柔和的轮廓，不是一根一根的发丝。头发后面紧挨着深色衣服之类的东西时，偶尔会带进一小块半透明的背景。手挥得很快时边缘会糊。
 - 人物内部用的就是原画面，颜色不变；只有边缘会去掉背景透过来的杂色。
-- 需要用 `启动网页版.command` 打开，并且装了 PyTorch 和 ffmpeg，否则页面上不会出现这个按钮。
+- 需要先[安装可选功能](#安装可选功能)里的「人物抠像」，否则页面上不会出现这个按钮。
+- Windows 上没有英伟达显卡时用 CPU 计算，每秒只能算 1 帧左右，只适合很短的片段。
 - 请留出透明视频大小两倍的磁盘空间：抠的过程中文件先放在系统临时目录，下载时浏览器再存一份。开始前会先估算，空间明显不够会直接提示，不会抠到一半才失败。临时文件在下载完成后立刻删除，见[隐私与缓存](#隐私与缓存)。
 
 ## 工作原理
@@ -376,9 +436,9 @@ flowchart LR
 
 ## 命令行版
 
-不用浏览器，把视频拖进去直接出成片。需要先 `brew install ffmpeg`。
+不用浏览器，把视频拖进去直接出成片。需要先装 ffmpeg（见[安装可选功能](#安装可选功能)）。
 
-双击 `启动命令行版.command`，把视频（可以多段，可以连字幕一起）拖进终端窗口，回车。或者直接用命令：
+双击 `启动命令行版.command`（macOS）或 `启动命令行版.bat`（Windows），把视频（可以多段，可以连字幕一起）拖进窗口，回车。Windows 上也可以直接把视频拖到 `启动命令行版.bat` 这个文件上。或者直接用命令：
 
 ```bash
 python3 autocut.py 视频.mp4 [字幕.srt]            # 字幕省略时找同名 .srt，没有就本机识别
@@ -434,6 +494,8 @@ flowchart LR
 | 命令行版渲染 | 系统临时目录 | 完成、出错、中断时都删；中断不留半截成片 |
 | 强制关机、程序被强杀 | — | 下次启动时自动清掉上次留下的临时文件 |
 
+Windows 上直接点 × 关掉启动窗口时，系统留给程序的收尾时间很短；万一没删干净，下次启动时会清掉。
+
 会一直留着的只有两个模型文件。它们不是导出产生的缓存，删了下次要重新下载：语音识别模型在 `~/.cache/huggingface/`，抠像模型在 `~/.cache/autocut-matte/`。
 
 命令行版默认每次重新识别，不在视频旁边存隐藏的识别缓存。想让第二次直接读缓存，在 `config.json` 里加 `"asr_cache": true`。
@@ -441,32 +503,36 @@ flowchart LR
 ## 常见问题
 
 <details>
-<summary>双击 .command 提示「无法打开」或「无法验证开发者」</summary>
+<summary>双击启动文件时被系统拦住</summary>
 
-右键 → 打开 → 打开。还不行就在终端里运行 `chmod +x 启动网页版.command`。
+- **macOS 提示「无法验证开发者」**：macOS 15 及以上，打开「系统设置 → 隐私与安全性」，往下翻，点「仍要打开」；更早的系统，右键这个文件 → 打开 → 再点「打开」。提示没有权限时，在终端里运行 `chmod +x 启动网页版.command`。
+- **Windows 提示「Windows 已保护你的电脑」**：点「更多信息」→「仍要运行」。
+- **Windows 上窗口一闪就没了，或提示没找到 Python**：你下载的是源码而不是懒人包。请到 Releases 页面下载懒人包，或者先安装 Python。
+
+这些提示出现，是因为程序没有花钱做系统厂商的签名认证，不代表文件有问题。
 
 </details>
 
 <details>
 <summary>浏览器打开是空白，或者连不上</summary>
 
-确认那个终端窗口还开着。如果 8765 端口被别的程序占用了，用文本编辑器打开 `启动网页版.command`，把 `PORT=8765` 改成别的数字，比如 8899。
+确认那个终端窗口还开着。如果 8765 端口被别的程序占用了，用文本编辑器打开 `config.json`，把 `"port": 8765` 改成别的数字，比如 8899，再重新启动。
 
 </details>
 
 <details>
 <summary>「导出视频」按钮是灰的，或提示「视频处理库没加载成功」</summary>
 
-说明 `lib/` 里的库文件缺失，而且当时没联网。联网后关掉终端窗口，重新双击 `启动网页版.command`，它会补下载。实在不行就点「复制 ffmpeg 命令」：在终端里 `cd` 到视频所在的文件夹，粘贴后回车（需要先 `brew install ffmpeg`）。
+说明 `lib/` 里的库文件缺失，而且当时没联网。联网后关掉启动窗口，重新双击 `启动网页版`，它会补下载。实在不行就点「复制 ffmpeg 命令」：在终端里 `cd` 到视频所在的文件夹，粘贴后回车（需要先装 ffmpeg）。
 
-如果提示浏览器不支持编码，请换用 Chrome。
+如果提示浏览器不支持编码，请换用 Chrome（Windows 上也可以用 Edge）。
 
 </details>
 
 <details>
 <summary>没有「本机识别字幕」或「导出透明视频」按钮</summary>
 
-对应的依赖没装。本机识别需要 `pip3 install mlx-whisper` 和 `brew install ffmpeg`；人物抠像需要 `pip3 install torch` 和 `brew install ffmpeg`。装完后关掉终端窗口，重新双击 `启动网页版.command`。
+对应的可选功能没装。双击 `安装可选功能`（`.bat` 或 `.command`），选要装的功能，见[安装可选功能](#安装可选功能)。装完后关掉启动窗口，重新双击 `启动网页版`。
 
 </details>
 
@@ -485,7 +551,7 @@ flowchart LR
 - 写着「比导入前改了 N 个字」：已经套用了。N 很小说明 AI 的判断和自动判断差不多，改动只在列出的那几个时间点，点时间跳过去听。
 - 写着「和导入前的剪辑完全一样」：AI 剪的和现在一样，所以没变化。
 - 写着「N 行没对上原文」：这些行没改。重新识别过字幕的话个别字会不一样，差得多的行最好重新「复制给 AI 剪辑的提示词」让 AI 再剪一遍。
-- 什么提示都没有：页面可能还是旧版程序。关掉终端窗口、重新双击 `启动网页版.command`，再按 ⌘⇧R 强制刷新页面。
+- 什么提示都没有：页面可能还是旧版程序。关掉启动窗口、重新双击 `启动网页版`，再按 ⌘⇧R（Windows 是 Ctrl+Shift+R）强制刷新页面。
 
 </details>
 
@@ -506,7 +572,7 @@ flowchart LR
 <details>
 <summary>能不能直接双击 index.html 打开</summary>
 
-可以打开，也能判重和预览。但浏览器的安全限制会让本地的 `lib/` 读不到，只能联网在线加载库，「用示例试试」、本机识别和人物抠像也用不了。推荐用 `启动网页版.command`。
+可以打开，也能判重和预览。但浏览器的安全限制会让本地的 `lib/` 读不到，只能联网在线加载库，「用示例试试」、本机识别和人物抠像也用不了。推荐用 `启动网页版` 打开。
 
 </details>
 
@@ -521,19 +587,26 @@ flowchart LR
 
 | 文件 | 作用 |
 |---|---|
-| `启动网页版.command` | 双击打开本地网页版 |
+| `启动网页版.command` / `.bat` | 双击打开本地网页版（macOS / Windows） |
+| `启动命令行版.command` / `.bat` | 双击运行命令行版 |
+| `安装可选功能.command` / `.bat` | 双击安装本机识别、人物抠像、ffmpeg |
+| `launch.py` | 启动器：开本地服务、打开浏览器 |
+| `install_extras.py` | 可选功能的安装器 |
 | `index.html` | 网页版本体：判重、时间线、逐字稿、预览、导出 |
 | `server.py` | 网页版的本地服务，提供本机识别和人物抠像接口 |
 | `lib/` | 网页版用到的两个库（Mediabunny、pinyin-pro），离线可用 |
-| `启动命令行版.command` | 双击运行命令行版 |
 | `autocut.py` / `config.json` | 命令行版本体和参数 |
 | `retake.py` | 判重规则：哪些字是重说的旧版本 |
 | `align.py` | 每个字的时间、字幕时间轴对齐、找最安静的下刀点 |
-| `asr.py` | 本机语音识别（Whisper） |
+| `asr.py` | 本机语音识别（mlx-whisper 或 faster-whisper） |
 | `matte.py` | 人物抠像：成片 → 背景透明的视频 |
+| `plat.py` | macOS 和 Windows 的差别都收在这里 |
 | `AI剪辑提示词.md` | 让 AI 逐字剪辑、输出剪辑 JSON 的提示词 |
 | `sample.mp4` / `sample.srt` | 「用示例试试」用的示例 |
+| `tools/` | 打懒人包的脚本和打包后的自测脚本 |
 | `docs/` | 本文档用到的图片 |
+
+懒人包里还多一个 `python/` 文件夹（自带的 Python）；在 Windows 上安装 ffmpeg 后会多一个 `bin/` 文件夹。
 
 ## 致谢
 
@@ -541,8 +614,10 @@ flowchart LR
 
 | 项目 | 用在哪 | 许可证 |
 |---|---|---|
-| [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) 和 Whisper large-v3-turbo 模型 | 本机语音识别 | MIT |
+| [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) 和 Whisper large-v3-turbo 模型 | 本机语音识别（苹果芯片） | MIT |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | 本机语音识别（Windows 和 Intel Mac） | MIT |
 | [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting) | 人物抠像模型，首次使用时从官方发布页下载，不随本仓库分发 | GPL-3.0 |
 | [Mediabunny](https://github.com/Vanilagy/mediabunny) | 浏览器内读写视频文件 | MPL-2.0 |
 | [pinyin-pro](https://github.com/zh-lx/pinyin-pro) | 网页版按拼音比较 | MIT |
 | [FFmpeg](https://ffmpeg.org/) | 命令行版渲染、抠像的解码和编码 | LGPL / GPL |
+| [Python](https://www.python.org/)（懒人包自带，macOS 版来自 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)） | 运行环境 | PSF |

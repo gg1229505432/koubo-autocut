@@ -27,8 +27,15 @@ import tempfile
 import threading
 import time
 
-os.environ["PATH"] = os.pathsep.join(
-    ["/opt/homebrew/bin", "/usr/local/bin", os.environ.get("PATH", "")])
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import plat  # noqa: E402
+
+plat.setup()                        # 找 ffmpeg（程序文件夹里的 bin/ 优先）、统一用 UTF-8
+
+INSTALL_HINT = ("双击「安装可选功能.bat」装 PyTorch 和 ffmpeg" if plat.IS_WIN
+                else "双击「安装可选功能.command」，或在终端运行 pip3 install torch；brew install ffmpeg")
+HEVC_OK = plat.IS_MAC               # HEVC 透明靠苹果的硬件编码器，只有 Mac 能导出
 
 MODEL_URL = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50_fp32.torchscript"
 MODEL_SHA = "072adec3c75a1af773ec35d8b595612f8e3472b7a4b8a210684432b493376852"
@@ -61,7 +68,7 @@ def ensure_model(report=lambda p: None):
     _rm(part)
     # 用系统的 curl 下：python.org 装的 Python 常常没有根证书，自己下会报证书错误
     p = subprocess.Popen(["curl", "-fL", "-sS", "--connect-timeout", "20", "--max-time", "1800", "-o", part, MODEL_URL],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **plat.TEXT)
     _LIVE["procs"].append(p)
     _LIVE["files"].append(part)                # 下到一半被中断：半截文件删掉
     while p.poll() is None:
@@ -85,10 +92,7 @@ def ensure_model(report=lambda p: None):
 
 
 def _rm(p):
-    try:
-        os.remove(p)
-    except OSError:
-        pass
+    plat.rm(p)
 
 
 # 正在跑的子进程和还没写完的文件：中断（Ctrl+C、关窗口、被服务停掉）或出错时全部停掉、删掉，不留半截文件
@@ -113,8 +117,7 @@ def _on_signal(*_):
 
 
 def _guard():
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, _on_signal)
+    plat.on_stop(_on_signal, with_int=True)
 
 
 def probe(src):
@@ -142,7 +145,7 @@ def probe(src):
     try:
         pk = subprocess.check_output(
             ["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#300",
-             "-show_entries", "packet=pts_time", "-of", "csv=p=0", src], text=True)
+             "-show_entries", "packet=pts_time", "-of", "csv=p=0", src], **plat.TEXT)
         ts = sorted(float(x.strip(",")) for x in pk.split() if x.strip(",") not in ("", "N/A"))
         gaps = sorted(b - a for a, b in zip(ts, ts[1:]) if b > a)
         if len(gaps) >= 20:
@@ -182,6 +185,8 @@ def run(src, out, quality="fine", fps=None, fmt="prores", report=lambda d: None)
     total = max(1, round(info["dur"] * rate))
     ratio = min(1.0, LONG_SIDE.get(quality, LONG_SIDE["fine"]) / max(w, h))
 
+    if fmt == "hevc" and not HEVC_OK:
+        raise RuntimeError("HEVC 透明只有 Mac 能导出，请把格式改成 ProRes 4444。")
     report({"stage": "model", "p": 0})
     ensure_model(lambda p: report({"stage": "model", "p": p}))
     report({"stage": "load"})
@@ -345,7 +350,7 @@ def main(argv):
         print(__doc__)
         return 1
     if not available():
-        print("抠像需要 PyTorch 和 ffmpeg：pip3 install torch；brew install ffmpeg")
+        print("抠像需要 PyTorch 和 ffmpeg：" + INSTALL_HINT)
         return 1
     src = files[0]
     out = files[1] if len(files) > 1 else os.path.splitext(src)[0] + "_透明.mov"

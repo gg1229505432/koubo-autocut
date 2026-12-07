@@ -570,7 +570,7 @@ async function takeFiles(list){
   else if(S.clips.length&&!S.srts.length)msg((S.asr?'视频已读取。拖入你的 SRT 字幕；没有字幕就点「本机识别字幕」；已经有剪好的 JSON（比如 AI 复查过的），直接点「导入剪辑 JSON」。':'视频已读取，再放入 SRT 字幕；已经有剪好的 JSON，直接点「导入剪辑 JSON」。')+(S.matte?'不剪辑、只想把人抠出来，直接点「导出透明视频（抠人像）」。':''));
   else if(!S.clips.length)msg('字幕已读取，再放入视频。');
 }
-/* ---------- 本机识别字幕（需要用 启动网页版.command 打开） ---------- */
+/* ---------- 本机识别字幕（需要用「启动网页版」打开） ---------- */
 fetch('/api/asr').then(r=>r.ok?r.json():{ok:false}).then(j=>{S.asr=!!j.ok;updateDrop();render()}).catch(()=>{});
 /* mode='asr'：识别字幕（替换字幕）；mode='align'：已有剪映字幕，只取每个字的时间来校准下刀点 */
 async function transcribeAll(mode='asr'){
@@ -848,7 +848,9 @@ $('bSave').onclick=()=>S.out&&save(base()+'_剪辑.mp4',S.out);
 let mcfg={q:'fine',fps:'src',fmt:'prores'};try{Object.assign(mcfg,JSON.parse(localStorage.getItem('autocut-matte')||'{}'))}catch(e){}
 for(const[id,k]of[['mQ','q'],['mFps','fps'],['mFmt','fmt']]){$(id).value=mcfg[k];if(!$(id).value)$(id).selectedIndex=0;mcfg[k]=$(id).value;
   $(id).onchange=()=>{mcfg[k]=$(id).value;try{localStorage.setItem('autocut-matte',JSON.stringify(mcfg))}catch(e){}}}
-fetch('/api/matte').then(r=>r.ok?r.json():{ok:false}).then(j=>{S.matte=!!j.ok;render()}).catch(()=>{});
+fetch('/api/matte').then(r=>r.ok?r.json():{ok:false}).then(j=>{S.matte=!!j.ok;
+  if(j.hevc===false){const o=$('mFmt').querySelector('option[value=hevc]');if(o)o.remove();$('mFmt').value=mcfg.fmt='prores'}   // HEVC 透明只有 Mac 能导出
+  render()}).catch(()=>{});
 const gb=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':Math.round(n/1048576)+' MB';
 const took=s=>s<90?Math.round(s)+' 秒':(s/60).toFixed(s<600?1:0)+' 分钟';
 const mCancel=()=>fetch('/api/matte/cancel',{method:'POST'}).catch(()=>{});
@@ -872,7 +874,7 @@ async function matteVideo(){
     msg(raw?`没放字幕，不剪辑，直接抠整条原片（${gb(src.size)}）；正在交给本机…`:`成片已导出（${gb(src.size)}），正在交给本机抠像…`);
     const r=await fetch('/api/matte?'+new URLSearchParams({name:base()+(raw?'':'_剪辑'),quality:mcfg.q,fps:mcfg.fps,fmt:mcfg.fmt}),{method:'POST',body:src});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(j.error||'本机服务没有响应（要用「启动网页版.command」打开）');
+    if(!r.ok)throw new Error(j.error||'本机服务没有响应（要用「启动网页版」打开）');
     if(S.mStop)await mCancel();
     while(!S.mStop){
       await new Promise(r=>setTimeout(r,700));if(S.mStop)break;
@@ -1087,7 +1089,7 @@ $('pick').onchange=()=>{takeFiles($('pick').files);$('pick').value=''};
 async function loadSample(){msg('正在载入示例…');$('clear').click();const[vb,s]=await Promise.all([fetch('sample.mp4').then(r=>r.blob()),fetch('sample.srt').then(r=>r.text())]);
   await takeFiles([new File([vb],'示例口播.mp4',{type:'video/mp4'}),new File([s],'示例口播.srt')]);
   if(S.segs.length)msg('示例：17 秒测试画面，用蜂鸣声代替人声。第 1 句重说、"呃说错了"和半句残句会被剪掉。')}
-$('sampleBtn').addEventListener('click',e=>{e.preventDefault();loadSample().catch(()=>msg('示例要用「启动网页版.command」打开才能载入。',true))});
+$('sampleBtn').addEventListener('click',e=>{e.preventDefault();loadSample().catch(()=>msg('示例要用「启动网页版」打开才能载入。',true))});
 $('sampleBtn').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();loadSample().catch(()=>{})}});
 S.loadSample=loadSample;S.exportVideo=exportVideo;S.newSrt=newSrt;S.report=report;S.takeFiles=takeFiles;
 }

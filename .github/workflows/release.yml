@@ -1,0 +1,102 @@
+name: 打包懒人安装包
+
+# 推一个 v 开头的标签（比如 v1.0.0）就会：在真实的 Windows 和 macOS 机器上打包、自测，
+# 通过后把三个压缩包挂到这个版本的 Release 页面。也可以在 Actions 页面手动点运行（只打包和自测，不发布）。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 打包
+        run: python tools/build_release.py windows
+
+      - name: 解压到带中文和空格的路径
+        shell: pwsh
+        run: Expand-Archive dist/koubo-autocut-windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\测试 目录"
+
+      - name: 自测：不装任何东西就能用的部分
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\测试 目录\koubo-autocut"
+          & "$app\python\python.exe" tools/smoke_test.py $app
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 自测：安装 ffmpeg，再用双击脚本跑一次
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\测试 目录\koubo-autocut"
+          & "$app\python\python.exe" "$app\install_extras.py" --ffmpeg --yes
+          if (-not (Test-Path "$app\bin\ffmpeg.exe")) { Write-Error "ffmpeg 没装进 bin"; exit 1 }
+          $work = "$env:RUNNER_TEMP\拖进来 的视频"
+          New-Item -ItemType Directory $work | Out-Null
+          Copy-Item "$app\sample.mp4", "$app\sample.srt" $work
+          $null | & "$app\启动命令行版.bat" "$work\sample.mp4"
+          Get-ChildItem $work | Select-Object Name, Length
+          if (-not (Test-Path "$work\sample_剪辑.mp4")) { Write-Error "双击脚本没有出成片"; exit 1 }
+
+      - name: 自测：安装本机识别和人物抠像（CPU 版），整条流程跑通
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\测试 目录\koubo-autocut"
+          & "$app\python\python.exe" "$app\install_extras.py" --asr --matte --cpu --yes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$app\python\python.exe" tools/smoke_test.py $app --ffmpeg --asr --matte
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 打包（苹果芯片和 Intel 各一个）
+        run: |
+          python3 tools/build_release.py macos-arm64
+          python3 tools/build_release.py macos-x64
+
+      - name: 自测：解压后用包里自带的 Python 启动
+        run: |
+          mkdir -p "$RUNNER_TEMP/测试 目录"
+          ditto -x -k dist/koubo-autocut-macos-arm64.zip "$RUNNER_TEMP/测试 目录"
+          app="$RUNNER_TEMP/测试 目录/koubo-autocut"
+          test -x "$app/启动网页版.command"
+          "$app/python/bin/python3" tools/smoke_test.py "$app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 发布到 Release 页面
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --clobber
