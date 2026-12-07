@@ -73,12 +73,12 @@ def test_server():
         if "--matte" in FLAGS:
             check("服务认出了抠像环境", m.get("ok") is True)
     finally:
-        p.terminate()
+        p.kill()                                 # 强行结束启动器：服务应该自己发现并退出
         try:
             p.wait(timeout=10)
         except subprocess.TimeoutExpired:
             p.kill()
-        time.sleep(1.0)
+        time.sleep(3.0)
     try:
         get("/")
         check("关掉启动器后服务也停了", False)

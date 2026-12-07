@@ -108,7 +108,9 @@ def main():
             return 0
         print(f"{port} 端口被别的程序占用了。请用文本编辑器打开 config.json，把里面的 port 改成别的数字（比如 {port + 134}）再启动")
         return 1
-    srv = subprocess.Popen([sys.executable, os.path.join(HERE, "server.py"), str(port)])
+    # 把自己的进程号告诉服务：启动器不在了（窗口被关、被强行结束），服务自己清理并退出
+    srv = subprocess.Popen([sys.executable, os.path.join(HERE, "server.py"), str(port)],
+                           env=dict(os.environ, AUTOCUT_PARENT=str(os.getpid())))
 
     def stop(*_):
         if srv.poll() is None:

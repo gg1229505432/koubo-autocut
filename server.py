@@ -333,6 +333,15 @@ if __name__ == "__main__":
     atexit.register(cleanup)
     plat.on_console_close(cleanup)                   # Windows：点 × 关窗口时也清
     plat.on_stop(lambda *_: sys.exit(0))             # 关掉终端窗口时也把抠像停掉、临时文件删掉
+    parent = int(os.environ.get("AUTOCUT_PARENT") or 0)
+    if parent:
+        def watch():                                 # 启动器不在了：清理临时文件后退出，不在后台留着
+            import time
+            while plat.pid_alive(parent):
+                time.sleep(1)
+            cleanup()
+            os._exit(0)
+        threading.Thread(target=watch, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"本地服务已启动：http://127.0.0.1:{PORT}/", flush=True)
     try:
