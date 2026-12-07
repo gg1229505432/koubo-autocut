@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>口播自动剪辑</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,800&family=Noto+Sans+SC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 工作台，冷静精确，像剪辑师的剪辑单
+   IDEA: 一张剪辑决定表（EDL）——时间码、保留/删除、理由
+   PICTURE: 竖屏监看器 + 整条片子的时间线：黑=保留，红=剪掉
+   COLOUR/TYPE: 白底黑字，信号红只给"剪掉"；Archivo 宽体数字 + 思源黑体
+   LAYOUT: 左监看器右控制台，下方是逐字剪辑稿；窄屏依次堆叠 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f0f0f0);--mute:light-dark(#6b6b6b,#a0a0a0);--line:light-dark(#dadada,#2e2e2e);--soft:light-dark(#f4f4f4,#191919);--red:#e4002b;--redsoft:light-dark(#fde6ea,#3a0b15)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans SC","PingFang SC",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:Archivo,"Noto Sans SC",sans-serif;font-variant-numeric:tabular-nums;font-stretch:112%;font-weight:800}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-top:10px solid var(--ink)}
+header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+header p{margin:0;color:var(--mute);max-width:68ch}
+</style>
+<header class="band"><div class="wrap">
+  <h1>口播自动剪辑</h1>
+  <p>拖进口播视频和你的 SRT 字幕（没有字幕可以点按钮在本机识别）：每句只留最后一遍，之前相似的旧版本和中间的废话都剪掉；首尾不留白，长停顿可选压短。本地运行，视频不离开你的电脑。</p>
+</div></header>
+
+<style>
+.ws{display:grid;grid-template-columns:minmax(240px,360px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.stage{position:relative;aspect-ratio:9/16;max-height:74vh;width:100%;background:#000;border-radius:4px;overflow:hidden}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.drop{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:24px;text-align:center;background:var(--soft);border:2px dashed var(--line);border-radius:4px;color:var(--ink);cursor:pointer}
+.drop.over{border-color:var(--red);background:var(--redsoft)}
+.drop b{font-size:20px}.drop small{color:var(--mute)}
+.drop .need{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
+.chip.ok{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn{min-height:44px;padding:0 18px;border-radius:4px;border:2px solid var(--ink);background:var(--bg);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--ink);color:var(--bg)}
+#jdlg{width:min(680px,92vw);border:2px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);padding:20px 22px}#jdlg::backdrop{background:rgba(0,0,0,.45)}
+#jdlg h3{margin:0 0 6px;font-size:18px}#jdlg p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+#jtxt{display:block;width:100%;box-sizing:border-box;height:260px;font:13px/1.5 ui-monospace,Menlo,monospace;border:2px dashed var(--line);border-radius:4px;padding:10px;background:var(--soft);color:var(--ink);resize:vertical}#jtxt.over{border-color:var(--ink)}
+.msg .jch .lk{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;color:inherit;font:inherit;min-height:28px}
+.jerr{color:var(--red);font-size:14px;min-height:1.5em;margin:8px 0}.jb{display:flex;gap:10px;flex-wrap:wrap}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.under{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute)}
+.under .lk{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;color:var(--ink);min-height:32px}
+.cl{list-style:none;margin:12px 0 0;padding:0;border-top:3px solid var(--ink)}
+.cl li{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:4px 0;font-size:14px}
+.cl li.on{background:var(--soft)}
+.cl .n{width:1.6em;text-align:right;color:var(--mute);font-weight:600;flex:none}
+.cl .cn{flex:1;text-align:left;background:none;border:0;padding:6px 4px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:36px}
+.cl .d{color:var(--mute);font-weight:600;flex:none}
+.cl .mv{flex:none;width:36px;height:36px;border:1px solid var(--line);background:var(--bg);border-radius:4px;cursor:pointer}
+.cl .mv:disabled{opacity:.3;cursor:default}
+.tl .cb{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--ink);opacity:.5;pointer-events:none}
+@media(max-width:760px){.ws{grid-template-columns:minmax(0,1fr)}.stage{max-height:62vh;max-width:380px;margin:0 auto}}
+</style>
+<main class="band" style="padding-top:0"><div class="wrap ws">
+  <section>
+    <div class="stage" id="stage">
+      <video id="vid" playsinline hidden></video>
+      <label class="drop" id="drop" for="pick">
+        <b>把口播视频拖进来（可多段）</b>
+        <small>或点这里选择文件（可多选）。SRT 字幕可以一起拖，也可以之后再加；没有字幕的话，放好视频后点「本机识别字幕」</small>
+        <span class="need"><span class="chip" id="needV">视频</span><span class="chip" id="needS">SRT 字幕</span></span>
+        <span class="btn" id="sampleBtn" role="button" tabindex="0" style="display:inline-flex;align-items:center">用示例试试</span>
+      </label>
+      <input type="file" id="pick" multiple accept="video/*,.srt,.json,.mp4,.mov,.m4v,.mkv,.webm" hidden>
+    </div>
+    <div id="clips" hidden>
+      <ol class="cl" id="clipList"></ol>
+      <div class="under"><button class="lk" id="addMore">添加文件</button><button class="lk" id="clear">清空</button><button class="lk" id="asrBtn" hidden>本机重新识别字幕</button></div>
+      <div class="under" id="srtInfo" style="margin-top:0"></div>
+    </div>
+  </section>
+
+  <style>
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:3px solid var(--ink);padding-top:14px}
+  .stat .k{font-size:13px;color:var(--mute)}
+  .stat .v{font-size:clamp(30px,4.4vw,46px);line-height:1.05}
+  .stat .v.r{color:var(--red)}
+  .stat .s{font-size:13px;color:var(--mute)}
+  .tlw{margin:22px 0 6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;border-radius:3px}
+  .tl{position:relative;height:64px;min-width:100%;background:var(--soft);cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tl.scrub{cursor:ew-resize}
+  .tl .seg{position:absolute;top:8px;height:30px;border-radius:2px;background:var(--mute);opacity:.55}
+  .tl .seg.del{background:repeating-linear-gradient(135deg,var(--red) 0 4px,transparent 4px 7px);opacity:1}
+  .tl .blk{position:absolute;bottom:8px;height:10px;background:var(--ink);border-radius:1px}
+  .tl .sel{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ink) 16%,transparent);box-shadow:inset 0 0 0 2px var(--ink);pointer-events:none;z-index:1}
+  .tl .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--red);pointer-events:none;z-index:2}
+  .tl .ph::before{content:'';position:absolute;top:0;left:-5px;width:12px;height:12px;border-radius:0 0 6px 6px;background:var(--red)}
+  .tlk{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mute)}
+  .zm{display:flex;align-items:center;gap:4px}
+  .zb{width:30px;height:26px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer;font-weight:700;line-height:1}
+  .zb:disabled{opacity:.35;cursor:default}
+  .ebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:40px;margin-top:8px;padding:6px 10px;background:var(--soft);border-radius:4px;font-size:13px;color:var(--mute)}
+  .ebar b{color:var(--ink)}
+  .ebar .btn{min-height:32px;padding:0 12px;font-size:13px}
+  .ebar .lk{background:none;border:0;padding:0 4px;text-decoration:underline;cursor:pointer;color:var(--ink);min-height:32px;font-size:13px}
+  .ebar .gap{flex:1}
+  .legend{display:flex;gap:16px;font-size:13px;color:var(--mute);flex-wrap:wrap;margin-top:4px}
+  .legend i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:1px}
+  .acts{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 10px}
+  .prog{height:6px;background:var(--soft);border-radius:3px;overflow:hidden;margin-top:8px}
+  .prog i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+  .msg{font-size:14px;color:var(--mute);min-height:22px;margin-top:6px}
+  .msg.err{color:var(--red)}
+  details.set{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+  details.set summary{cursor:pointer;font-weight:600;min-height:32px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 22px;margin-top:12px}
+  .f label{display:flex;justify-content:space-between;font-size:14px}
+  .f label output{font-weight:600}
+  .f input[type=range]{width:100%;accent-color:var(--red);height:32px}
+  .f small{color:var(--mute);font-size:13px}
+  .f select{width:100%;min-height:36px;margin:4px 0;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+  .tog{display:flex;gap:8px;align-items:center;font-size:14px;min-height:32px}
+  .tog input{width:18px;height:18px;accent-color:var(--red)}
+  </style>
+  <section id="panel">
+    <div class="stats">
+      <div class="stat"><div class="k">原片</div><div class="v num" id="sOrig">—</div><div class="s" id="sOrigS">&nbsp;</div></div>
+      <div class="stat"><div class="k">成片</div><div class="v num" id="sOut">—</div><div class="s" id="sOutS">&nbsp;</div></div>
+      <div class="stat"><div class="k">剪掉</div><div class="v num r" id="sCut">—</div><div class="s" id="sCutS">&nbsp;</div></div>
+    </div>
+    <div class="tlw" id="tlw"><div class="tl" id="tl" aria-label="时间线：点击定位，拖红色播放头拖动，拖空白处选出一段手动保留或删除"><div class="sel" id="sel" hidden></div><div class="ph" id="ph" style="left:0"></div></div></div>
+    <div class="tlk"><span class="num" style="font-weight:600" id="tlStart">0:00</span><span class="zm"><button class="zb" id="zOut" aria-label="缩小时间线" disabled>−</button><span class="num" id="zLbl" style="min-width:3em;text-align:center">1×</span><button class="zb" id="zIn" aria-label="放大时间线">+</button></span><span class="num" style="font-weight:600" id="tlEnd">0:00</span></div>
+    <div class="legend"><span><i style="background:var(--mute);opacity:.55"></i>保留的句子</span><span><i style="background:var(--red)"></i>剪掉的旧版本</span><span><i style="background:var(--ink)"></i>成片区间（含停顿）</span><span id="lgClip" hidden><i style="border-left:2px dashed var(--ink);width:2px"></i>视频分段处</span></div>
+    <div class="ebar" id="ebar" hidden>
+      <span id="eHint">在下面的<b>逐字剪辑稿</b>里用鼠标选字，或在时间线上<b>拖动</b>，就能手动保留或删除；双击时间线选中一整句；拖红色播放头定位；⌘/Ctrl + 滚轮（或双指捏合）缩放</span>
+      <span id="eSel" style="display:none"><b class="num" id="eRange"></b><span id="eNow"></span>
+        <button class="btn" id="eHear">▶ 听原声</button><button class="btn pri" id="eKeep">保留这段</button><button class="btn red" id="eDel">删除这段</button><button class="btn" id="eAuto">恢复自动</button><button class="lk" id="eCancel">取消</button></span>
+      <span class="gap"></span><button class="lk" id="eUndo" hidden>↶ 撤销</button>
+    </div>
+
+    <div class="acts">
+      <button class="btn red" id="asrStop" hidden>■ 停止识别</button>
+      <button class="btn red" id="mStop" hidden>■ 停止抠像</button>
+      <button class="btn pri" id="bPrev" disabled>▶ 预览成片</button>
+      <button class="btn red" id="bExp" disabled>导出视频</button>
+      <button class="btn" id="bSave" hidden>保存 MP4</button>
+      <button class="btn" id="bMatte" hidden disabled>导出透明视频（抠人像）</button>
+      <button class="btn" id="bMSave" hidden>保存透明视频</button>
+      <button class="btn" id="bSub" disabled>下载字幕 + 报告</button>
+      <button class="btn" id="bCmd" disabled>复制 ffmpeg 命令</button>
+      <button class="btn" id="bJsonOut" disabled>导出剪辑 JSON</button>
+      <button class="btn" id="bJsonIn" disabled>导入剪辑 JSON</button>
+      <button class="btn" id="bAi" disabled>复制给 AI 剪辑的提示词</button>
+      <input type="file" id="pickJson" accept=".json,.txt,application/json,text/plain" hidden>
+      <dialog id="jdlg" aria-labelledby="jdlgT">
+        <h3 id="jdlgT">导入剪辑 JSON</h3>
+        <p>把 AI 回复的 JSON 粘贴到下面（带不带 <code>```json</code> 都行，粘进去就自动套用），或者把 .json / .txt 文件、选中的文字拖进框里。</p>
+        <textarea id="jtxt" spellcheck="false" placeholder="在这里 ⌘V / Ctrl+V 粘贴，或把文件拖进来"></textarea>
+        <div class="jerr" id="jerr" role="alert"></div>
+        <div class="jb"><button class="btn pri" id="jOk">套用</button><button class="btn" id="jFile">选文件…</button><button class="btn" id="jCancel">取消</button></div>
+      </dialog>
+    </div>
+    <div class="prog" id="prog" hidden><i id="progI"></i></div>
+    <div class="msg" id="msg">先放入视频和 SRT 字幕。没有字幕可以放好视频后点「本机识别字幕」；也可以用剪映：文本 → 智能字幕 → 识别字幕，导出 SRT 一起拖进来。</div>
+
+    <details class="set" id="set">
+      <summary>判重和留白规则</summary>
+      <div class="grid">
+        <div class="f"><label for="cSim">重说判定覆盖率 <output id="oSim"></output></label><input type="range" id="cSim" min="0.6" max="0.95" step="0.01"><small>旧的一遍有这么多被后面那遍说到了才删。没删干净就调低，误删就调高</small></div>
+        <div class="f"><label for="cLook">往前找旧版本 <output id="oLook"></output></label><input type="range" id="cLook" min="20" max="300" step="10"><small>秒；隔得更远才重录的，只删和后面几乎一样的那几句</small></div>
+        <div class="f"><label for="cHead">每段前留白 <output id="oHead"></output></label><input type="range" id="cHead" min="0" max="0.5" step="0.02"><small>秒；首帧也按这个裁</small></div>
+        <div class="f"><label for="cTail">每段后留白 <output id="oTail"></output></label><input type="range" id="cTail" min="0" max="0.6" step="0.02"><small>秒；保住尾音</small></div>
+        <div class="f"><label for="cPause">句间停顿最长 <output id="oPause"></output></label><input type="range" id="cPause" min="0" max="2" step="0.1"><small>超过就压到这么长；0 = 停顿原样保留</small></div>
+        <div class="f"><label for="cDb">静音阈值 <output id="oDb"></output></label><input type="range" id="cDb" min="-65" max="-20" step="1"><small>默认按视频底噪自动定；拖动就改成手动。下刀点会吸到附近静音里，不切半个字</small></div>
+        <label class="tog"><input type="checkbox" id="cPy"> 按拼音比较（容忍同音错字）</label>
+        <div><button class="btn" id="cReset" style="min-height:36px">恢复默认</button></div>
+      </div>
+    </details>
+    <details class="set" id="mset" hidden>
+      <summary>人物抠像（导出透明视频）</summary>
+      <div class="grid">
+        <div class="f"><label for="mQ">精细度</label><select id="mQ"><option value="fine">精细（发丝更干净）</option><option value="std">标准（快一倍）</option></select><small>头发后面是深色背景、边缘漏背景时用精细</small></div>
+        <div class="f"><label for="mFps">帧率</label><select id="mFps"><option value="src">和成片一样</option><option value="30">30 帧</option></select><small>成片是 60 帧时选 30 帧：快一倍，文件小一半</small></div>
+        <div class="f"><label for="mFmt">格式</label><select id="mFmt"><option value="prores">ProRes 4444（文件大）</option><option value="hevc">HEVC 透明（文件小）</option></select><small>ProRes 4444 剪映、PR、达芬奇、Final Cut 都认；HEVC 透明小很多，但不是所有软件都认</small></div>
+      </div>
+      <p style="margin:12px 0 0;font-size:13px;color:var(--mute)">点「导出透明视频（抠人像）」：先按现在的剪辑导出成片，再在本机把人物抠出来，背景全透明，声音照常带着。抠的是<b>剪完之后</b>的成片，多段视频会合成一条。<b>没放字幕时</b>点它，就不剪辑，把整条原片直接抠出来。比较慢（1080p 大约每秒 10–17 帧），第一次用要下载一个 103 MB 的模型。</p>
+    </details>
+  </section>
+</div></main>
+
+<style>
+.edl h2{font-size:clamp(22px,2.6vw,30px);margin:0 0 4px;font-weight:800}
+.edl .sub{color:var(--mute);margin:0 0 14px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:3px solid var(--ink);padding:8px 10px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+td.t{white-space:nowrap;font-size:14px;text-align:right;width:1%}
+td.i{color:var(--mute);width:1%;text-align:right}
+tr.del td.x{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--red)}
+tr.cur{background:var(--soft)}
+td.x{cursor:pointer}
+.txt{font-size:18px;line-height:2.15;letter-spacing:.03em;word-break:break-all;user-select:text;-webkit-user-select:text;max-width:60em}
+.txt .c{cursor:pointer;border-radius:2px;padding:1px 0}
+.txt .c:hover{background:var(--soft)}
+.txt .c.d{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--red);text-decoration-thickness:2px;background:var(--redsoft)}
+.txt .c.m{box-shadow:inset 0 -3px 0 #1f9d55}
+.txt .c.d.m{box-shadow:inset 0 -3px 0 var(--red)}
+.txt .c.s{background:color-mix(in srgb,var(--ink) 20%,transparent)}
+.txt .c.now{outline:2px solid var(--red);outline-offset:1px}
+.txt .g{display:inline-block;width:.9em}
+.txt .tm{font-style:normal;font-size:12px;color:var(--mute);margin:0 6px 0 2px;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums}
+s.dx{color:var(--mute);text-decoration-color:var(--red);text-decoration-thickness:2px;background:var(--redsoft);padding:0 2px}
+.ftb{position:absolute;z-index:50;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:min(560px,calc(100vw - 16px));padding:6px 8px;background:var(--bg);border:2px solid var(--ink);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.2);font-size:13px;color:var(--mute)}
+.ftb .btn{min-height:32px;padding:0 10px;font-size:13px}
+.st{min-height:36px;min-width:64px;border-radius:4px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer;font-size:14px}
+tr.del .st{background:var(--red);border-color:var(--red);color:#fff}
+td.w{color:var(--mute);font-size:13px}
+td.w em{font-style:normal;color:var(--red)}
+.empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:4px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<section class="band edl" style="padding-top:0"><div class="wrap">
+  <h2>逐字剪辑稿</h2>
+  <p class="sub">整篇文字按字平铺：<s class="dx">红色划掉</s>的字会被剪掉。<b>用鼠标选中任意几个字</b>，点「删除 / 保留」；点一个字把播放头挪过去（不会自动播放）；鼠标停在划掉的字上能看到为什么删。⌘Z / Ctrl+Z 撤销。</p>
+  <div class="ftb" id="ftb" hidden><span id="fInfo"></span><button class="btn" data-a="hear">▶ 听原声</button><button class="btn pri" data-a="keep">保留</button><button class="btn red" data-a="del">删除</button><button class="btn" data-a="auto">恢复自动</button></div>
+  <div id="list"><div class="empty">放入视频和字幕后，这里会把所有文字平铺出来，每个字是留是剪一目了然。</div></div>
+</div></section>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="lib/pinyin-pro.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEF={cover:0.75,win:90,head:0.08,tail:0.2,db:null,py:true,pause:0.3};   // db:null = 按视频底噪自动定；pause 0.3 = 紧凑版
+const SILMIN=0.12,SNAP=0.4,FADE=0.015,FR=0.01;
+let cfg={...DEF};
+try{const o=JSON.parse(localStorage.getItem('autocut-cfg')||'{}');for(const k in DEF)if(k in o)cfg[k]=o[k];if(cfg.db===-35)cfg.db=null;if(!o.v2){if(cfg.pause===0)cfg.pause=DEF.pause;cfg.v2=1}}catch(e){}
+let zoom=1,sel=null,gest=null;   // 时间线缩放倍数、当前选区、正在进行的手势
+function visRange(){const D=S.dur,tl=$('tl'),w=$('tlw');if(!D){$('tlStart').textContent='0:00';$('tlEnd').textContent='0:00';return}const W=tl.clientWidth||1,f=zoom>1?mmss:mmss0;
+  $('tlStart').textContent=f(w.scrollLeft/W*D);$('tlEnd').textContent=f(Math.min(D,(w.scrollLeft+w.clientWidth)/W*D))}
+const S={asr:false,asrBusy:false,nShort:0,clips:[],srts:[],segs:[],cov:new Map(),covJ:new Map(),hist:[],X:[],env:null,dur:0,blocks:[],sil:[],out:null,preview:false,busy:false,cc:null,mode:''};
+window.__ac=S;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+const mmss0=t=>{t=Math.max(0,Math.round(t));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+const msg=(t,err)=>{$('msg').textContent=t;$('msg').className='msg'+(err?' err':'')};
+const coll=new Intl.Collator('zh',{numeric:true,sensitivity:'base'});
+const stem=n=>n.replace(/\.[^.]+$/,'');
+if(!window.pinyinPro){const ps=document.createElement('script');ps.src='https://cdn.jsdelivr.net/npm/pinyin-pro@3.28.1/dist/index.js';ps.onload=()=>recompute();document.head.appendChild(ps)}
+let MB=null;
+const mbReady=import('./lib/mediabunny.min.mjs').catch(()=>import('https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs')).then(m=>{MB=m;render()}).catch(e=>{console.error(e);msg('视频处理库没加载成功（lib 文件夹里没有，也连不上网）。现在只能判重和复制 ffmpeg 命令；联网后重新双击启动网页版即可。',true)});
+
+/* ---------- 字幕 ---------- */
+function parseTs(s){s=s.trim().replace('.',',');const[h,m,r]=s.split(':');const[sec,ms='0']=r.split(',');return +h*3600+ +m*60+ +sec+ +(ms.padEnd(3,'0').slice(0,3))/1000}
+function parseSrt(txt){const out=[];for(const b of txt.replace(/^﻿/,'').replace(/\r\n?/g,'\n').trim().split(/\n\s*\n/)){const L=b.split('\n').filter(l=>l.trim());const i=L.findIndex(l=>l.includes('-->'));if(i<0)continue;const[a,z]=L[i].split('-->');const text=L.slice(i+1).join(' ').trim();if(text)out.push({start:parseTs(a),end:parseTs(z.trim().split(/\s+/)[0]),text})}return out.sort((a,b)=>a.start-b.start)}
+function fmtTs(t){t=Math.max(0,t);let ms=Math.round(t*1000);const h=Math.floor(ms/36e5);ms-=h*36e5;const m=Math.floor(ms/6e4);ms-=m*6e4;const s=Math.floor(ms/1000);ms-=s*1000;const p=(n,w=2)=>String(n).padStart(w,'0');return`${p(h)}:${p(m)}:${p(s)},${p(ms,3)}`}
+
+/* 静音阈值：默认按这条视频的底噪自动定（底噪和说话音量的中间）。录音很干净时，字和字之间的小凹陷不会被当成停顿 */
+function autoDb(e){const v=[];for(let i=0;i<e.length;i+=4)if(e[i]>-100)v.push(e[i]);if(v.length<100)return-35;v.sort((a,b)=>a-b);const lo=v[Math.floor(v.length*0.1)],hi=v[Math.floor(v.length*0.9)];return Math.round(Math.min(-30,Math.max(-60,lo+0.5*(hi-lo))))}
+const DB=()=>cfg.db==null?(S.autoDb??-35):cfg.db;
+/* 手动静音阈值比自动值高很多：小声的字会被当成静音（下刀会尽量保住识别出的字，但最好恢复默认） */
+const dbWarn=()=>cfg.db!=null&&S.autoDb!=null&&cfg.db>S.autoDb+10?`注意：「判重和留白规则」里的静音阈值被手动调成了 ${cfg.db} dB，比这条视频自动算的 ${S.autoDb} dB 高很多，小声的字会被当成静音，建议点「恢复默认」。`:'';
+/* ---------- 多段拼成一条时间线 ---------- */
+function clipAt(T){let i=0;S.clips.forEach((c,k)=>{if(T>=c.start-1e-6)i=k});return i}
+function assemble(){
+  let t=0;for(const c of S.clips){c.start=t;t+=c.dur}S.dur=t;
+  if(S.clips.length&&S.clips.every(c=>c.env)){const n=Math.ceil(t/FR)+2,e=new Float32Array(n).fill(-120);for(const c of S.clips){const o=Math.round(c.start/FR);e.set(c.env.subarray(0,Math.max(0,Math.min(c.env.length,n-o))),o)}S.env=e;S.autoDb=autoDb(e)}else S.env=null;
+  S.segs=[];S.mode='';
+  if(!S.srts.length||!S.clips.length)return;
+  let per=null;
+  if(S.srts.length>1){
+    per=S.clips.map(c=>S.srts.find(s=>stem(s.name)===stem(c.name)));
+    if(per.some(x=>!x)){
+      if(S.srts.length===S.clips.length){const ss=[...S.srts].sort((a,b)=>coll.compare(a.name,b.name)),cs=[...S.clips].sort((a,b)=>coll.compare(a.name,b.name));per=S.clips.map(c=>ss[cs.indexOf(c)])}
+      else per=null}}
+  if(per){S.clips.forEach((c,i)=>{for(const s of per[i].segs)if(s.start<c.dur)S.segs.push({start:c.start+s.start,end:c.start+Math.min(s.end,c.dur),text:s.text,clip:i})});
+    S.mode=S.clips.length>1?'每段视频用各自的字幕':''}
+  else{const one=S.srts.find(s=>S.clips.length===1&&stem(s.name)===stem(S.clips[0].name))||S.srts[0];
+    for(const s of one.segs)if(s.start<S.dur){const i=clipAt(s.start),c=S.clips[i];S.segs.push({start:s.start,end:Math.min(s.end,c.start+c.dur),text:s.text,clip:i})}
+    S.mode=S.clips.length>1?`一个字幕「${one.name}」按剪映时间轴覆盖全部视频`:'';
+    if(S.srts.length>1&&S.clips.length>1)S.mode+='；其他字幕没用上（数量和视频对不上）'}
+  S.segs.sort((a,b)=>a.start-b.start);
+}
+
+/* ---------- 判重用的公共子序列 ---------- */
+function lcsHits(a,b){const n=a.length,m=b.length,D=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)D[i][j]=a[i]===b[j]?D[i+1][j+1]+1:Math.max(D[i+1][j],D[i][j+1]);
+  const o=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){o.push(i);i++;j++}else if(D[i+1][j]>=D[i][j+1])i++;else j++}return o}
+function lcsPairs(a,b){const n=a.length,m=b.length,D=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)D[i][j]=a[i]===b[j]?D[i+1][j+1]+1:Math.max(D[i+1][j],D[i][j+1]);
+  const o=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){o.push([i,j]);i++;j++}else if(D[i+1][j]>=D[i][j+1])i++;else j++}return o}
+function lcsRow(a,b){const r=new Uint16Array(b.length+1);for(const x of a){let d=0;for(let j=1;j<=b.length;j++){const c=r[j];r[j]=x===b[j-1]?d+1:Math.max(r[j],r[j-1]);d=c}}return r}
+/* ---------- 下刀点校准：每个字的时间（本机 Whisper），句子起止贴到真实声音上 ---------- */
+const isAN=c=>/[\p{L}\p{N}]/u.test(c),wgt=c=>c.charCodeAt(0)<128?0.4:1;
+function charTok(c){c=c.toLowerCase();if(cfg.py&&window.pinyinPro&&/[一-鿿]/.test(c)){try{return pinyinPro.pinyin(c,{toneType:'none'})}catch(e){}}return c}
+/* 一个字真正出声的那一截：字中间 ±0.15 秒里，响度高过这条视频自动算的阈值（底噪和说话音量的中间）的部分。
+   本机识别听出这里有字、也确实有声音，手动把静音阈值调得再高，这一截也不当静音剪掉。没出声返回 null */
+function heard(t){const m=(t[0]+t[1])/2,h=Math.max(0,Math.min(0.15,(t[1]-t[0])/2)),th=S.autoDb??-35;let f=null,l=null;
+  for(let i=Math.floor((m-h)/FR);i<=Math.floor((m+h)/FR);i++)if(dbAt(i*FR+FR/2)>=th){if(f==null)f=i*FR;l=(i+1)*FR}return f==null?null:[f,l]}
+/* [a,b] 里真有声音（高过自动阈值）的几截，给没对上逐字时间的句子用 */
+function loud(a,b){const th=S.autoDb??-35,o=[];let r=null;for(let i=Math.floor(a/FR);i<=Math.floor(b/FR);i++){if(dbAt(i*FR+FR/2)>=th){if(r&&r[1]===i*FR)r[1]=(i+1)*FR;else{r=[i*FR,(i+1)*FR];o.push(r)}}}return o}
+function dbAt(t){const e=S.env,i=Math.floor(t/FR);return e&&i>=0&&i<e.length?e[i]:-120}
+/* [a,b] 里最适合下刀的地方：有静音返回[静音起,静音止]，否则最安静 30ms 的中点 */
+function quietest(a,b){const e=S.env,db=DB();if(!e||b<=a){const m=(a+b)/2;return[m,m]}
+  const i0=Math.max(0,Math.floor(a/FR)),i1=Math.min(e.length-1,Math.floor(b/FR));if(i1<=i0){const m=(a+b)/2;return[m,m]}
+  let best=null,run=null;for(let i=i0;i<=i1;i++){if(e[i]<db){run=run?[run[0],i]:[i,i];if(!best||run[1]-run[0]>best[1]-best[0])best=[...run]}else run=null}
+  if(best&&best[1]-best[0]>=3){let[x,z]=best;while(x>0&&e[x-1]<db)x--;while(z+1<e.length&&e[z+1]<db)z++;return[Math.max(x*FR,a-0.3),Math.min((z+1)*FR,b+0.3)]}
+  let lo=1e9,pos=i0;for(let i=i0;i<Math.max(i0+1,i1-2);i++){const v=e[i]+e[Math.min(i+1,i1)]+e[Math.min(i+2,i1)];if(v<lo){lo=v;pos=i}}const m=(pos+1.5)*FR;return[m,m]}
+function wChars(){const o=[];for(const c of S.clips)for(const w of c.words||[]){const cs=[...w.w].filter(isAN);if(!cs.length)continue;const ws=cs.map(wgt),tot=ws.reduce((x,y)=>x+y,0),sp=Math.max(0,w.end-w.start);let acc=0;
+  cs.forEach((ch,k)=>{const t0=c.start+w.start+sp*acc/tot;acc+=ws[k];o.push([charTok(ch),t0,c.start+w.start+sp*acc/tot])})}return o}
+function estimate(s,chars){const ws=chars.map(wgt),tot=ws.reduce((x,y)=>x+y,0)||1,d=s.end-s.start;let acc=0;return ws.map(x=>{const t0=s.start+d*acc/tot;acc+=x;return[t0,s.start+d*acc/tot]})}
+const bisL=(A,x)=>{let l=0,h=A.length;while(l<h){const m=(l+h)>>1;if(A[m]<x)l=m+1;else h=m}return l},bisR=(A,x)=>{let l=0,h=A.length;while(l<h){const m=(l+h)>>1;if(A[m]<=x)l=m+1;else h=m}return l};
+/* 字幕的字和 Whisper 的字对齐；同样的字出现好几遍时，选时间离字幕最近的 */
+function alignSeg(s,chars,wc,wt0){const est=estimate(s,chars);if(!wc.length)return[est,false];
+  const win=wc.slice(bisL(wt0,s.start-1.2),bisR(wt0,s.end+1.2)),n=chars.length,m=win.length;if(!n||!m)return[est,false];
+  const tok=chars.map(charTok),W=m+1,cnt=new Int32Array((n+1)*W),cost=new Float64Array((n+1)*W),mid=j=>(win[j][1]+win[j][2])/2,em=i=>(est[i][0]+est[i][1])/2;
+  for(let i=1;i<=n;i++)for(let j=1;j<=m;j++){let c=cnt[(i-1)*W+j],k=cost[(i-1)*W+j];const c1=cnt[i*W+j-1],k1=cost[i*W+j-1];if(c1>c||(c1===c&&k1<k)){c=c1;k=k1}
+    if(tok[i-1]===win[j-1][0]){const c2=cnt[(i-1)*W+j-1]+1,k2=cost[(i-1)*W+j-1]+Math.abs(mid(j-1)-em(i-1));if(c2>c||(c2===c&&k2<k)){c=c2;k=k2}}cnt[i*W+j]=c;cost[i*W+j]=k}
+  if(cnt[n*W+m]<Math.max(2,0.5*n))return[est,false];
+  const o=new Array(n).fill(null);let i=n,j=m;
+  while(i>0&&j>0){const id=i*W+j;if(tok[i-1]===win[j-1][0]&&cnt[id]===cnt[id-W-1]+1&&Math.abs(cost[id]-cost[id-W-1]-Math.abs(mid(j-1)-em(i-1)))<1e-9){o[i-1]=[win[j-1][1],win[j-1][2]];i--;j--}
+    else if(cnt[id-W]===cnt[id]&&Math.abs(cost[id-W]-cost[id])<1e-9)i--;else j--}
+  for(let k=0;k<n;){if(o[k]){k++;continue}let e=k;while(e<n&&!o[e])e++;
+    const a=k>0?o[k-1][1]:Math.min(s.start,e<n?o[e][0]:s.start),b=e<n?o[e][0]:Math.max(s.end,a),ws=chars.slice(k,e).map(wgt),tot=ws.reduce((x,y)=>x+y,0);let acc=0;
+    for(let q=k;q<e;q++){const t0=a+(b-a)*acc/tot;acc+=ws[q-k];o[q]=[t0,a+(b-a)*acc/tot]}k=e}
+  return[o,true]}
+function refineAll(g){const wc=wChars(),wt0=wc.map(x=>x[1]),db=DB();let nal=0;
+  for(const s of g){s.chars=[...s.text].filter(isAN);const[ct,ok]=alignSeg(s,s.chars,wc,wt0);s.ct=ct;s.aligned=ok;nal+=ok;if(ok&&ct.length){s.start=Math.min(s.start,ct[0][0]);s.end=Math.max(s.end,ct[ct.length-1][1])}}
+  if(!S.env)return nal;
+  g.forEach((s,i)=>{const pv=i&&g[i-1].clip===s.clip?g[i-1]:null,nx=i+1<g.length&&g[i+1].clip===s.clip?g[i+1]:null,lo=pv?pv.end:s.start-0.5,hi=nx?nx.start:s.end+0.8;
+    const di=s.aligned?db:Math.min(db,S.autoDb??db);   // 往句子里面收的时候：没对上逐字时间的句子，碰到真有声音的地方就停
+    let t=s.start;if(dbAt(t)>=db){while(t-FR>Math.max(lo,s.start-0.5)&&dbAt(t-FR)>=db)t-=FR}else{while(t<s.end&&dbAt(t)<di)t+=FR;if(t>=s.end)t=s.start}
+    let e=s.end;if(dbAt(e)>=db){while(e+FR<Math.min(hi,s.end+0.8)&&dbAt(e+FR)>=db)e+=FR}else{while(e>t&&dbAt(e)<di)e-=FR;e=e>t?e+FR:s.end}
+    if(s.aligned&&s.ct.length){let f=null,l=null;for(const c of s.ct)if(f=heard(c))break;for(let k=s.ct.length-1;k>=0&&!(l=heard(s.ct[k]));k--);if(f)t=Math.min(t,f[0]);if(l)e=Math.max(e,l[1])}   // 句首句尾收不过第一个/最后一个出声的字
+    s.start=t;s.end=Math.max(e,t+0.05)});
+  for(let i=1;i<g.length;i++){const p=g[i-1],s=g[i];if(p.clip===s.clip&&p.end>s.start){const[q0,q1]=quietest(s.start,p.end);p.end=Math.max(q0,p.start+0.05);s.start=Math.min(q1,s.end-0.05)}}
+  return nal}
+/* ---------- 字幕时间轴自动换算：剪映里按 1.1 倍速识别再导出的字幕，时间会整体对不上 ---------- */
+/* 用"字幕和本机识别里都只出现一次的三字词"配对，拟合 视频时间 = a × 字幕时间 + b */
+function fitTimeline(g,wc){const sc=[];for(const s of g){const ch=[...s.text].filter(isAN);estimate(s,ch).forEach((t,k)=>sc.push([charTok(ch[k]),(t[0]+t[1])/2]))}
+  const W=wc.map(x=>[x[0],(x[1]+x[2])/2]);
+  const grams=xs=>{const m=new Map();for(let i=0;i+2<xs.length;i++){const k=xs[i][0]+'\u0001'+xs[i+1][0]+'\u0001'+xs[i+2][0],v=m.get(k);if(v)v.push(xs[i+1][1]);else m.set(k,[xs[i+1][1]])}const o=new Map();for(const[k,v]of m)if(v.length===1)o.set(k,v[0]);return o};
+  const gs=grams(sc),gw=grams(W),pts=[];for(const[k,x]of gs)if(gw.has(k))pts.push([x,gw.get(k)]);pts.sort((p,q)=>p[0]-q[0]);
+  if(pts.length<12)return null;
+  const step=Math.max(1,Math.floor(pts.length/150)),sub=pts.filter((_,i)=>i%step===0),span=sub[sub.length-1][0]-sub[0][0],sl=[];
+  for(let i=0;i<sub.length;i++)for(let j=i+1;j<sub.length;j++){const dx=sub[j][0]-sub[i][0];if(dx>span*0.2)sl.push((sub[j][1]-sub[i][1])/dx)}
+  if(!sl.length)return null;sl.sort((p,q)=>p-q);let a=sl[sl.length>>1];
+  const bs=pts.map(([x,y])=>y-a*x).sort((p,q)=>p-q),b=bs[bs.length>>1];
+  const inl=pts.filter(([x,y])=>Math.abs(y-(a*x+b))<1);if(inl.length<Math.max(12,0.4*pts.length))return null;
+  const n=inl.length,mx=inl.reduce((t,p)=>t+p[0],0)/n,my=inl.reduce((t,p)=>t+p[1],0)/n;let vx=0,cv=0;for(const[x,y]of inl){vx+=(x-mx)**2;cv+=(x-mx)*(y-my)}
+  if(vx<=0)return null;a=cv/vx;return[a,my-a*mx,n]}
+function fixTimeline(g){const wc=wChars();if(!wc.length)return'';const notes=[];
+  for(const ci of[...new Set(g.map(s=>s.clip))]){const ss=g.filter(s=>s.clip===ci);if(!ss.length)continue;
+    const lo=ss[0].start-30,hi=ss[ss.length-1].end*1.3+30,fit=fitTimeline(ss,wc.filter(x=>x[1]>=lo&&x[1]<=hi));if(!fit)continue;
+    const[a,b,n]=fit;if(Math.abs(a-1)<0.004&&Math.abs(b)<0.25)continue;
+    for(const s of ss){s.start=a*s.start+b;s.end=a*s.end+b}
+    const sp=Math.abs(a-1)>=0.004?`按 ${a.toFixed(2)} 倍速`:'',sh=Math.abs(b)>=0.25||!sp?`整体偏了 ${b>=0?'+':''}${b.toFixed(2)} 秒`:'';
+    notes.push(`${S.clips.length>1?`片段${ci+1}的`:''}字幕时间轴和视频对不上（${[sp,sh].filter(Boolean).join('、')}，${n} 处对照），已自动换算到视频时间`)}
+  return notes.join('；')}
+
+/* ---------- 判重：整段口播看成一串字，在任意位置找"重新开口"（和 retake.py 同一套规则） ----------
+   某处开头和前面某处一样，前面那一遍至少 cfg.cover 被这一遍覆盖 → 前面那一遍是旧版本，删掉 */
+const ORD=/第[零一二三四五六七八九十百两\d]+/g,RT={island:0.8,line:0.65,lineAhead:4,lineWin:30,lineMin:3,lineDense:0.5,orphan:2,verify:5,dense:0.4,minOld:3,filler:6,farCover:0.88,farMin:8,farGap:30,frag:6,fragPause:0.35,restart:0.6,lineTail:3};
+function rtStream(g){const X=[];g.forEach((s,si)=>{const ch=[...s.text].filter(isAN),ct=s.ct&&s.ct.length===ch.length?s.ct:estimate(s,ch);
+  ch.forEach((c,k)=>X.push({tok:charTok(c),c,t0:ct[k][0],t1:ct[k][1],si,k,keep:true,why:''}))});return X}
+/* 旧的一遍被新的一遍覆盖了多少；对上的字不能太散 */
+function coverage(old,nw,dense){if(!old.length||!nw.length)return[0,0];const row=lcsRow(old,nw);let best=0,bw=0;
+  for(let w=1;w<=nw.length;w++){const c=row[w]/old.length;if(c>best+1e-9&&row[w]/w>=dense){best=c;bw=w}}return[best,bw]}
+function anchorOk(old,nw){if(old.length<2||nw.length<2||old[0]!==nw[0]||old[1]!==nw[1])return false;
+  if(old.length>=4){const r=lcsRow(old.slice(0,4),nw.slice(0,5));return r[r.length-1]>=3}return true}
+/* 新的一遍停顿后先说的几个引导字（"如果你|帮他们…"）属于新的一遍 */
+function leadIn(X,p,r){if(X[r].t0-X[r-1].t1>=0.25)return r;for(let i=r-1;i>Math.max(p,r-5);i--)if(X[i].t0-X[i-1].t1>=0.25)return i;return r}
+/* 同一句开头几个字之内马上重来（"你半夜|你半夜修好…"、"观察中|观察者模式"） */
+const quick=(X,p,r)=>r-p<=4&&X[p].si===X[r].si&&X[p].k===0;
+function tryPair(X,T,p,r,onlyKept){
+  if(p>0&&T[p-1]===T[r-1]&&(X[p-1].keep||!onlyKept))return null;   // 往前挪一个字对得更齐，交给那一对
+  const sr=RT.restart&&quick(X,p,r);
+  const rc=sr?r:leadIn(X,p,r),idx=[];for(let i=p;i<rc;i++)if(X[i].keep||!onlyKept)idx.push(i);
+  const old=idx.map(i=>T[i]);
+  if(old.length<RT.minOld&&!(old.length===2&&X[r].t0-X[r-1].t1>=0.15))return null;
+  const restart=sr&&rc===idx[idx.length-1]+1;
+  if(!restart&&old.length<=4&&p>0&&X[p].t0-X[p-1].t1<0.2)return null;          // 句子中间很短的重复是故意的："工厂的工厂"
+  if(old.length>120)return null;
+  const nw=T.slice(r,r+Math.floor(old.length*1.6)+4);if(!anchorOk(old,nw))return null;
+  let[cov,w]=coverage(old,nw,RT.dense);
+  if(restart&&cov>=RT.restart)cov=Math.max(cov,cfg.cover);
+  if(cov<cfg.cover){   // 旧的一遍后面停了一下又嘟囔了几句（"呃说错了"）：停顿前那部分被覆盖就算
+    // 嘟囔完要停一下才重来；和后面连着说的（"一改三轮啊他|的想法…"）是新的一遍的开头，不是嘟囔
+    const mumbleOk=X[r].k===0||(X[r].pb??(X[r].t0-X[r-1].t1))>=0.15;
+    for(let j=idx.length-1;mumbleOk&&j>2;j--){if(idx.length-j>RT.filler)break;if(j<=4&&p>0&&X[p].t0-X[p-1].t1<0.2)break;
+      if(X[idx[j]].t0-X[idx[j-1]].t1>=0.25){const[c2,w2]=coverage(old.slice(0,j),T.slice(r,r+Math.floor(j*1.6)+4),RT.dense);if(c2>=cfg.cover){cov=c2;w=w2;break}}}
+    if(cov<cfg.cover)return null}
+  const mine=new Set(idx.map(i=>X[i].c).join('').match(ORD)||[]),th=X.slice(r,r+w).map(x=>x.c).join('').match(ORD)||[];
+  if(mine.size&&th.length&&!th.some(x=>mine.has(x)))return null;   // "第一个问题"和"第二个问题"只差序号，不是重说
+  const pv=X.slice(r,r+Math.min(w,14)).map(x=>x.c).join('');
+  return[idx,[r,idx[idx.length-1]-idx[0]+1!==idx.length],`后面重说了：「${pv}…」（旧的这遍 ${Math.round(cov*100)}% 都被覆盖）`]}
+function findRetakes(X){const T=X.map(x=>x.tok),n=X.length,keys=new Map(),K=r=>T[r]+'\u0001'+T[r+1];
+  for(let r=0;r<n-1;r++){const k=K(r);if(!keys.has(k))keys.set(k,[]);keys.get(k).push(r)}
+  // 句内马上重来的那一对先比，而且不挡住更早的旧版本
+  const cands=r=>{const o=[];for(const p of keys.get(K(r))){if(p>=r)break;if(X[r].t0-X[p].t0<=cfg.win)o.push(p)}if(o.length&&quick(X,o[o.length-1],r))o.unshift(o.pop());return o};
+  for(let r=0;r<n-1;r++)for(const p of cands(r)){if(!X[p].keep)continue;const h=tryPair(X,T,p,r,true);if(h){for(const i of h[0]){X[i].keep=false;X[i].by=h[1];X[i].why=h[2]}if(!quick(X,p,r))break}}
+  const extra=new Map();
+  for(let r=0;r<n-1;r++)for(const p of cands(r)){const h=tryPair(X,T,p,r,false);if(h){for(const i of h[0])if(!extra.has(i))extra.set(i,[h[1],h[2]]);if(!quick(X,p,r))break}}
+  for(const[i,[by,w]]of extra)if(X[i].keep){X[i].keep=false;X[i].by=by;X[i].why=w}}
+/* 复查：中间隔着已删内容才对上的那种（"A 的答案 | B… | 口误又说了一遍 A 的答案 | B…"），
+   删掉的句子里如果连着 5 个以上"两字组合"在后面留下的内容里根本找不到，说明对上的是口误 → 恢复 */
+function rtWords(t){const o=[];for(const x of t){const l=o.length-1;if(l>=0&&/^[a-z]+$/.test(x)&&/^[a-z]+$/.test(o[l]))o[l]+=x;else o.push(x)}return o}
+function absentRun(old,hay){old=rtWords(old);hay=rtWords(hay);const have=new Set();for(let i=0;i+1<hay.length;i++)have.add(hay[i]+'\u0001'+hay[i+1]);let best=0,run=0;for(let i=0;i+1<old.length;i++){run=have.has(old[i]+'\u0001'+old[i+1])?0:run+1;if(run>best)best=run}return best}
+function verifyRetakes(X){if(!RT.verify)return;const n=X.length,kept0=X.map(x=>x.keep),G=[];let cur=[];
+  X.forEach((x,i)=>{const del=!x.keep&&x.by;if(del&&cur.length&&i===cur[cur.length-1]+1&&x.by===X[cur[0]].by&&x.si===X[cur[0]].si)cur.push(i);else{if(cur.length)G.push(cur);cur=del?[i]:[]}});if(cur.length)G.push(cur);
+  const rs=new Set();
+  G.forEach((g,gi)=>{if(g.length<3)return;const[r,sk]=X[g[0]].by;if(!sk)return;const hay=[];for(let j=r;j<n;j++)if(kept0[j]&&X[j].t0<=X[r].t0+cfg.win)hay.push(X[j].tok);
+    if(absentRun(g.map(i=>X[i].tok),hay)>=RT.verify){rs.add(gi);
+      for(const nb of[gi-1,gi+1]){const h=G[nb];if(h&&h.length<=2&&X[h[0]].by===X[g[0]].by&&Math.abs((nb>gi?h[0]:h[h.length-1])-(nb>gi?g[g.length-1]:g[0]))===1)rs.add(nb)}}});
+  for(const gi of rs)for(const i of G[gi]){X[i].keep=true;X[i].why=''}}
+/* 不在字中间下刀：保留的话后面紧跟的语气词跟着保留；同一句里夹在两段保留之间的一两个字也保留 */
+const PART=new Set([...'啊呀吧呢嘛啦哦哈嗯哇呐噢']);
+function tidyEdges(X){const n=X.length;for(let i=1;i<n;i++){const x=X[i],p=X[i-1];if(!x.keep&&p.keep&&p.si===x.si&&PART.has(x.c)){x.keep=true;x.why=''}}
+  for(let i=0;i<n;){if(X[i].keep){i++;continue}let j=i;while(j<n&&!X[j].keep&&X[j].si===X[i].si)j++;
+    if(j-i<=2&&i>0&&j<n&&X[i-1].keep&&X[j].keep&&X[i-1].si===X[i].si&&X[j].si===X[i].si)for(let k=i;k<j;k++){X[k].keep=true;X[k].why=''}i=j}}
+/* 每个字前面真实的停顿（秒）：两字之间音量低于静音阈值的最长一段 */
+function rtPauses(X){const e=S.env,db=DB();if(X.length)X[0].pb=9;for(let i=1;i<X.length;i++){const a=X[i-1],b=X[i];let best=0;
+  if(e&&e.length){let run=0;const i0=Math.max(0,Math.floor((Math.min(a.t1,b.t0)-0.1)/FR)),i1=Math.min(e.length,Math.floor((Math.max(a.t1,b.t0)+0.1)/FR)+1);for(let j=i0;j<i1;j++){run=e[j]<db?run+1:0;if(run>best)best=run}}
+  b.pb=Math.max(best*FR,b.t0-a.t1)}}
+/* 孤零零的半句（前后都停顿、很短），后面很快又完整说了 → 说一半放弃的残句，删掉（"它是真"、"观察中"） */
+function dropFragments(X){if(!RT.frag)return;const kept=[];X.forEach((x,i)=>{if(x.keep)kept.push(i)});const ph=[];let cur=[];
+  kept.forEach((b,q)=>{if(q>0){const a=kept[q-1];if(b!==a+1||(X[b].pb||0)>=RT.fragPause){ph.push(cur);cur=[]}}cur.push(b)});if(cur.length)ph.push(cur);
+  ph.forEach((P,k)=>{if(P.length<3||P.length>RT.frag||k+1>=ph.length)return;const tEnd=X[P[P.length-1]].t1,hay=[];
+    for(const Q of ph.slice(k+1))for(const i of Q)if(X[i].t0<=tEnd+20)hay.push(X[i].tok);
+    const[cov]=coverage(P.map(i=>X[i].tok),hay.slice(0,P.length*3+12),0.6);if(cov>=0.75)for(const i of P){X[i].keep=false;X[i].why='说了半句又停下，后面重新完整说了'}})}
+/* 夹在一堆删掉的重说中间、孤零零留下的一行，内容和前面已经保留的一行重复（口误）→ 删掉，前面那句保留 */
+function dropIslands(X){if(!RT.island)return;const lines=new Map();X.forEach((x,i)=>{if(!lines.has(x.si))lines.set(x.si,[]);lines.get(x.si).push(i)});
+  const order=[...lines.keys()].sort((a,b)=>a-b),kept=si=>lines.get(si).filter(i=>X[i].keep);
+  for(let a=1;a<order.length-1;a++){const U=kept(order[a]),L=kept(order[a-1]),R=kept(order[a+1]);if(U.length<4||L.length>1||R.length>1)continue;
+    const old=U.map(i=>X[i].tok),t0=X[U[0]].t0;
+    for(let b=a-2;b>=0;b--){const P=kept(order[b]);if(!P.length)continue;if(t0-X[P[P.length-1]].t1>60)break;
+      if(coverage(old,P.map(i=>X[i].tok),0.5)[0]>=RT.island){for(const i of[...U,...L,...R]){X[i].keep=false;X[i].why='夹在重说中间的口误，和前面已经保留的一句重复'}break}}}}
+/* 按字幕行比：一行（保留的部分）几乎全在后面几行里又说了一遍 → 旧的一遍。不要求开头一样（"如果你顺手帮他… → 你如果顺手帮他…"） */
+function lineRetakes(X){if(!RT.line)return;const units=new Map();X.forEach((x,i)=>{if(x.keep){if(!units.has(x.si))units.set(x.si,[]);units.get(x.si).push(i)}});
+  const order=[...units.keys()].sort((a,b)=>a-b),T=X.map(x=>x.tok);
+  order.forEach((si,a)=>{const U=units.get(si).filter(i=>X[i].keep);if(U.length<RT.lineMin)return;const tEnd=X[U[U.length-1]].t1,later=[];
+    for(const sj of order.slice(a+1,a+1+RT.lineAhead)){const V=units.get(sj).filter(i=>X[i].keep);if(V.length&&X[V[0]].t0-tEnd<=RT.lineWin)later.push(...V)}
+    if(!later.length)return;const[cov,w]=coverage(U.map(i=>T[i]),later.map(i=>T[i]),RT.lineDense);
+    if(cov>=RT.line){const pv=later.slice(0,14).map(i=>X[i].c).join('');let cut=U;
+      // 按字拆：只删到最后一个在后面又说过的字；后面没再说过的句尾（够长的话）留着
+      if(RT.lineTail){const h=lcsHits(U.map(i=>T[i]),later.slice(0,w).map(i=>T[i])),last=h.length?h[h.length-1]:U.length-1;if(U.length-1-last>=RT.lineTail)cut=U.slice(0,last+1)}
+      for(const i of cut){X[i].keep=false;X[i].why=`后面几句里又说了一遍：「${pv}…」（${Math.round(cov*100)}% 一样）`}}})}
+/* 一句字幕前面都删了、只剩句尾一两个字，下一句又是保留的新的一遍（"[大概你做完了就]大概 | 你做完了就不大概了"）→ 旧的一遍的尾巴，一起删 */
+function dropOrphanTails(X){if(!RT.orphan)return;const by=new Map();X.forEach((x,i)=>{if(!by.has(x.si))by.set(x.si,[]);by.get(x.si).push(i)});
+  for(const ids of by.values()){const kept=ids.filter(i=>X[i].keep),last=ids[ids.length-1];if(!kept.length||kept.length>RT.orphan||kept[kept.length-1]!==last||kept[0]===ids[0])continue;
+    let gap=false;for(let i=kept[0];i<=last;i++)if(!X[i].keep)gap=true;if(gap)continue;
+    const nx=last+1;if(nx<X.length&&X[nx].keep&&X[nx].k===0){const why=(ids.map(i=>X[i]).find(x=>x.why)||{}).why||'旧的一遍剩下的尾巴';for(const i of kept){X[i].keep=false;X[i].why=why}}}}
+/* 隔得很远才重录的：按停顿切成短语，旧短语几乎完全出现在后面某处 → 只删这个短语 */
+function farRetakes(X){const T=X.map(x=>x.tok),kept=[];X.forEach((x,i)=>{if(x.keep)kept.push(i)});
+  const ph=[];let cur=[];kept.forEach((b,q)=>{if(q>0){const a=kept[q-1];if(X[b].t0-X[a].t1>=0.35||b!==a+1){ph.push(cur);cur=[]}}cur.push(b)});if(cur.length)ph.push(cur);
+  for(const P of ph){if(P.length<RT.farMin)continue;const old=P.map(i=>T[i]),tEnd=X[P[P.length-1]].t1,later=kept.filter(i=>X[i].t0>tEnd+RT.farGap&&X[i].keep);if(!later.length)continue;
+    const hay=later.map(i=>T[i]),L=old.length;let hit=null;
+    for(let st=0;st<hay.length-1;st++){if(hay[st]!==old[0]||hay[st+1]!==old[1])continue;const[cv,w]=coverage(old,hay.slice(st,st+Math.floor(L*1.4)+3),RT.dense);if(cv>=RT.farCover){hit=[st,cv,w];break}}
+    if(hit){const[st,cv,w]=hit,t=X[later[st]].t0,pv=later.slice(st,st+Math.min(w,14)).map(i=>X[i].c).join('');
+      for(const i of P){X[i].keep=false;X[i].why=`${mmss0(t)} 处重录了：「${pv}…」（${Math.round(cv*100)}% 一致）`}}}}
+/* 只念数字的试音（"1234567"） */
+function micChecks(X){const by=new Map();for(const x of X){if(!by.has(x.si))by.set(x.si,[]);by.get(x.si).push(x)}
+  for(const xs of by.values())if(xs.length>=4&&xs.every(x=>/[0-9一二三四五六七八九十]/.test(x.c)))for(const x of xs)if(x.keep){x.keep=false;x.why='试音（只念了数字）'}}
+/* 字级判断 → 每句按留/删切成小段，切点放在两字之间最安静的地方 */
+function toPieces(g,X){const by=new Map(),out=[];for(const x of X){if(!by.has(x.si))by.set(x.si,[]);by.get(x.si).push(x)}
+  g.forEach((s,si)=>{const xs=by.get(si);if(!xs){out.push({...s,keep:true,why:''});return}
+    const runs=[];for(const x of xs){const l=runs[runs.length-1];if(l&&l[0]===x.keep)l[1].push(x);else runs.push([x.keep,[x]])}
+    const bd=[s.start];for(let j=1;j<runs.length;j++){const a=runs[j-1][1],b=runs[j][1],ta=a[a.length-1].t1,tb=b[0].t0;let[q0,q1]=quietest(Math.min(ta,tb)-0.15,Math.max(ta,tb)+0.15);
+      const ha=heard([a[a.length-1].t0,ta]),hb=heard([b[0].t0,b[0].t1]);
+      if(ha&&hb&&ha[1]<=hb[0]){q0=Math.min(Math.max(q0,ha[1]),hb[0]);q1=Math.min(Math.max(q1,q0),hb[0])}   // 刀口落在两边出声的字之间
+      else if(runs[j-1][0]&&ha){q0=Math.max(q0,ha[1]);q1=Math.max(q1,q0)}else if(!runs[j-1][0]&&hb){q1=Math.min(q1,hb[0]);q0=Math.min(q0,q1)}   // 挤在一起时先保住要留的字   // 刀口不切进保留的字
+      bd.push([q0,q1])}bd.push(s.end);
+    const ch=[...s.text],idx=[];ch.forEach((c,k)=>{if(isAN(c))idx.push(k)});
+    runs.forEach(([keep,xs_],j)=>{const en=j+1===runs.length?bd[j+1]:bd[j+1][0],st=Math.min(j===0?bd[0]:bd[j][1],en),k0=xs_[0].k,k1=xs_[xs_.length-1].k;
+      const a=k0===0?0:idx[k0],b=k1===idx.length-1?ch.length:idx[k1+1],why=(xs_.find(x=>x.why)||{}).why||'';
+      out.push({...s,start:st,end:Math.max(en,st+0.01),text:ch.slice(a,b).join('').trim(),keep,why:keep?'':why,ct:xs_.map(x=>[x.t0,x.t1])})})});
+  return out}
+function plan(){
+  S.tl=S.srts.some(s=>s.json)?'':fixTimeline(S.segs);   // JSON 里的时间本来就是视频时间（上次识别出来的），不用再整体换算
+  S.nAligned=refineAll(S.segs);
+  const X=rtStream(S.segs);rtPauses(X);micChecks(X);findRetakes(X);verifyRetakes(X);dropFragments(X);farRetakes(X);dropIslands(X);lineRetakes(X);dropOrphanTails(X);tidyEdges(X);
+  // 你在逐字稿/时间线上手动改的字（按"第几句第几个字"记），盖过自动判断
+  // 导入的 JSON 也落在这里（S.covJ 记着哪些字来自 JSON，以及 AI 写的理由）
+  if(S.cov&&S.cov.size)for(const x of X){const key=x.si+':'+x.k,v=S.cov.get(key);if(v===undefined)continue;const auto=x.keep,j=S.covJ&&S.covJ.get(key);x.keep=v;
+    if(v!==auto){x.man=true;x.why=j!==undefined?(j||(v?'导入的 JSON 里保留':'导入的 JSON 里删掉')):(v?'手动保留':'手动删除')}else if(!v&&j)x.why=j}
+  X.forEach((x,i)=>x.gi=i);S.X=X;
+  S.segs=toPieces(S.segs,X);
+}
+
+/* ---------- 静音与保留区间 ---------- */
+function silences(){if(!S.env)return[];const r=[],th=DB(),e=S.env,mf=Math.ceil(SILMIN/FR);let a=-1;for(let i=0;i<=e.length;i++){const q=i<e.length&&e[i]<th;if(q&&a<0)a=i;if(!q&&a>=0){if(i-a>=mf)r.push([a*FR,i*FR]);a=-1}}return r}
+const inSil=(t,sl)=>sl.some(([a,b])=>a<=t&&t<=b);
+function snapEnd(t,sl){if(!sl.length||inSil(t,sl))return t;let b=Infinity;for(const[a]of sl)if(a>t&&a<=t+SNAP&&a<b)b=a;return b<Infinity?b:t}
+function snapStart(t,sl){if(!sl.length||inSil(t,sl))return t;let b=-1;for(const[,z]of sl)if(z<t&&z>=t-SNAP&&z>b)b=z;return b>=0?b:t}
+function build(){
+  const g=S.segs,sl=S.sil=silences(),C=S.clips,bl=[];let cur=null;
+  g.forEach((s,i)=>{if(!s.keep)return;if(cur&&cur.last===i-1&&cur.clip===s.clip){cur.end=s.end;cur.last=i;cur.segs.push(i)}else{cur={start:s.start,end:s.end,first:i,last:i,segs:[i],clip:s.clip};bl.push(cur)}});
+  for(const b of bl){const c=C[b.clip],cS=c.start,cE=c.start+c.dur,pv=g[b.first-1],nx=g[b.last+1];
+    const lo=pv&&pv.clip===b.clip?pv.end:cS,hi=nx&&nx.clip===b.clip?nx.start:cE;
+    b.cs=Math.max(snapStart(b.start,sl)-cfg.head,lo,cS);b.ce=Math.min(snapEnd(b.end,sl)+cfg.tail,hi,cE)}
+  const m=[];for(const b of bl){const p=m[m.length-1];if(p&&p.clip===b.clip&&b.cs<=p.ce){p.ce=Math.max(p.ce,b.ce);p.segs.push(...b.segs)}else m.push(b)}
+  S.blocks=shorten(m.filter(b=>b.ce>b.cs),sl);
+}
+/* 句间停顿超过 cfg.pause 秒的，从停顿中间挖掉，只留 cfg.pause 秒 */
+/* 「静音」里要是有保留的字（阈值设高了，小声的字也低于阈值），只挖字和字之间的空当，字本身不动 */
+function shorten(B,sl){const P=+cfg.pause;S.nShort=0;if(!(P>0)||!sl.length)return B;const o=[];
+  for(const b of B){const pz=[];for(const i of b.segs){const g=S.segs[i];if(g.aligned)for(const t of g.ct||[]){const h=heard(t);if(h)pz.push(h)}else pz.push(...loud(g.start,g.end))}pz.sort((x,y)=>x[0]-y[0]);
+    const gaps=[];for(const[a0,z0]of sl){if(z0<=b.cs||a0>=b.ce)continue;let a=a0;for(const[p,q]of pz){if(q<=a)continue;if(p>=z0)break;if(p>a)gaps.push([a,p]);a=Math.max(a,q)}if(a<z0)gaps.push([a,z0])}
+    let cs=b.cs;for(const[a,z]of gaps){if(a<=b.cs+0.05||z>=b.ce-0.05||z-a<=P||a<cs)continue;o.push({...b,cs,ce:a+P/2});cs=z-P/2;S.nShort++}o.push({...b,cs})}
+  return o}
+
+/* ---------- 界面 ---------- */
+function renderClips(){
+  $('clips').hidden=!S.clips.length;const n=S.clips.length;
+  $('clipList').innerHTML=S.clips.map((c,i)=>`<li class="${c===S.cc?'on':''}"><span class="n num">${i+1}</span><button class="cn" data-play="${i}" title="${esc(c.name)}">${esc(c.name)}</button><span class="d num">${c.dur?mmss0(c.dur):'…'}</span>${n>1?`<button class="mv" data-up="${i}" ${i?'':'disabled'} aria-label="上移">↑</button><button class="mv" data-dn="${i}" ${i<n-1?'':'disabled'} aria-label="下移">↓</button>`:''}<button class="mv" data-rm="${i}" aria-label="移除">×</button></li>`).join('');
+  $('srtInfo').textContent=S.asrBusy?(S.srts.length?'正在用本机识别校准下刀点…':'正在本机识别字幕…'):S.srts.length?'字幕：'+S.srts.map(s=>s.name+(s.raw?'（本机识别）':'')).join('、')+(S.mode?`（${S.mode}）`:''):S.asr?'还没有字幕：拖入你的 SRT，或点「本机识别字幕」':'还差 SRT 字幕';
+  $('asrBtn').hidden=!S.asr||!n||S.asrBusy;const needCal=S.srts.some(s=>s.json)&&S.clips.some(c=>!c.words);   // 字幕来自 JSON、还没校准（停止了或失败了）
+  $('asrBtn').textContent=needCal?'校准下刀点（找每个字的准确时间）':S.srts.length?'改用本机识别的字幕':'本机识别字幕';$('asrBtn').className=needCal?'btn pri':S.srts.length?'lk':'btn pri';$('asrStop').hidden=!S.asrBusy;$('asrStop').textContent=S.srts.length?'■ 停止校准':'■ 停止识别';
+}
+function render(){
+  renderClips();
+  const g=S.segs,D=S.dur,ready=g.length&&D>0&&!!S.env;
+  const outD=S.blocks.reduce((a,b)=>a+b.ce-b.cs,0),nd=g.filter(s=>!s.keep).length;
+  $('sOrig').textContent=D?mmss0(D):'—';$('sOrigS').textContent=g.length?`${g.length} 句字幕`+(S.clips.length>1?` · ${S.clips.length} 段视频`:''):' ';
+  $('sOut').textContent=ready?mmss0(outD):'—';$('sOutS').textContent=ready?`${S.blocks.length} 段拼接`+(S.nShort?` · 压短 ${S.nShort} 处停顿`:''):' ';
+  $('sCut').textContent=ready?'−'+mmss0(D-outD):'—';$('sCutS').textContent=ready?`删掉 ${nd} 句旧版本`:' ';
+  visRange();$('lgClip').hidden=S.clips.length<2;
+  const tl=$('tl');tl.querySelectorAll('.seg,.blk,.cb').forEach(x=>x.remove());$('ebar').hidden=!ready;$('eUndo').hidden=!S.hist.length;
+  if(ready){const P=t=>(t/D*100).toFixed(3)+'%';let h='';
+    S.clips.forEach((c,i)=>{if(i)h+=`<div class="cb" style="left:${P(c.start)}"></div>`});
+    for(const b of S.blocks)h+=`<div class="blk" style="left:${P(b.cs)};width:${P(b.ce-b.cs)}"></div>`;
+    for(const s of g)h+=`<div class="seg${s.keep?'':' del'}" style="left:${P(s.start)};width:${P(Math.max(s.end-s.start,D*0.002))}"></div>`;
+    tl.insertAdjacentHTML('afterbegin',h)}
+  for(const id of['bPrev','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
+  $('bJsonIn').disabled=!S.clips.length||S.busy||S.asrBusy;   // 放好视频就能导入已经剪好的 JSON，不用先有字幕
+  if(!MB||!window.VideoEncoder)$('bExp').disabled=true;
+  $('bMatte').hidden=$('mset').hidden=!S.matte;$('mStop').hidden=!S.mBusy;$('bMSave').hidden=!(S.mj&&S.mj.key===mKey())||S.busy;
+  // 没放字幕：不剪辑，整条原片直接抠（一段直接送去抠；几段要先在浏览器里合成一条）
+  $('bMatte').disabled=S.srts.length?$('bExp').disabled:!(S.clips.length&&!S.busy&&!S.asrBusy&&(S.clips.length===1||(D>0&&MB&&window.VideoEncoder)));
+  if(!g.length){$('list').innerHTML=`<div class="empty">${S.asrBusy?'正在本机识别字幕，识别完会自动判重…':S.clips.length?'还差 SRT 字幕：把剪映导出的 .srt 拖到左边。':'放入视频和字幕后，这里会把所有文字平铺出来，每个字是留是剪一目了然。'}</div>`;return}
+  renderText();
+}
+function recompute(){assemble();syncCtl();if(S.segs.length&&S.env){plan();build()}else S.blocks=[];render();
+  if(S.pendingJson&&S.X.length){const j=S.pendingJson;S.pendingJson=null;applyJson(j)}}
+function dirty(){S.cov.clear();S.covJ.clear();S.jsonNote='';S.hist=[];clearSel();zoom=1;$('tl').style.width='';$('zLbl').textContent='1×';$('zOut').disabled=true;$('zIn').disabled=false;S.out=null;$('bSave').hidden=true}
+
+/* ---------- 读取文件 ---------- */
+const isVid=f=>/^video\//.test(f.type)||/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(f.name);
+async function takeFiles(list){
+  const fs=[...list],vids=fs.filter(isVid),srts=fs.filter(f=>/\.srt$/i.test(f.name)),jsons=fs.filter(f=>/\.(json|txt)$/i.test(f.name));
+  if(!vids.length&&!srts.length&&!jsons.length){msg('没认出文件：需要视频（mp4/mov…）、.srt 字幕，或剪辑用的 .json。',true);return}
+  if(!vids.length&&!srts.length){let ok=false;for(const f of jsons)ok=await loadJson(f)||ok;if(ok&&jd.open)jd.close();return}   // 只拖了 JSON：直接套用
+  for(const f of srts){const o={name:f.name,segs:parseSrt(await f.text())};if(!o.segs.length){msg(`字幕 ${f.name} 里没读到内容。`,true);continue}const k=S.srts.findIndex(x=>x.name===f.name);if(k>=0)S.srts[k]=o;else S.srts.push(o)}
+  for(const f of vids){if(S.clips.some(c=>c.name===f.name&&c.file.size===f.size))continue;S.clips.push({file:f,name:f.name,dur:0,env:null,start:0,url:URL.createObjectURL(f)})}
+  S.clips.sort((a,b)=>coll.compare(a.name,b.name));S.srts.sort((a,b)=>coll.compare(a.name,b.name));
+  dirty();for(const f of jsons)await loadJson(f);updateDrop();recompute();
+  if(!S.cc&&S.clips.length)await showClip(0,0,false);
+  const todo=S.clips.filter(c=>!c.env);
+  for(const [k,c] of todo.entries()){try{await envelope(c,k+1,todo.length)}catch(e){console.error(e);msg(`读取 ${c.name} 的音频失败：${e.message}`,true);return}recompute()}
+  prog(-1);
+  if(S.asr&&S.clips.length&&S.srts.length&&S.clips.some(c=>!c.words)){await transcribeAll('align');return}
+  if(S.clips.length&&S.segs.length&&S.env)msg(`${S.tl?S.tl+'。':''}判重完成：删掉 ${S.segs.filter(x=>!x.keep).length} 处。${S.jsonNote?S.jsonNote+'。':''}先点"预览成片"看看，没问题再导出。`);
+  else if(S.clips.length&&!S.srts.length)msg((S.asr?'视频已读取。拖入你的 SRT 字幕；没有字幕就点「本机识别字幕」；已经有剪好的 JSON（比如 AI 复查过的），直接点「导入剪辑 JSON」。':'视频已读取，再放入 SRT 字幕；已经有剪好的 JSON，直接点「导入剪辑 JSON」。')+(S.matte?'不剪辑、只想把人抠出来，直接点「导出透明视频（抠人像）」。':''));
+  else if(!S.clips.length)msg('字幕已读取，再放入视频。');
+}
+/* ---------- 本机识别字幕（需要用 启动网页版.command 打开） ---------- */
+fetch('/api/asr').then(r=>r.ok?r.json():{ok:false}).then(j=>{S.asr=!!j.ok;updateDrop();render()}).catch(()=>{});
+/* mode='asr'：识别字幕（替换字幕）；mode='align'：已有剪映字幕，只取每个字的时间来校准下刀点 */
+async function transcribeAll(mode='asr'){
+  if(S.asrBusy||!S.clips.length)return;const AL=mode==='align';
+  const C=AL?S.clips.filter(c=>!c.words):[...S.clips];if(!C.length)return;
+  stopPreview();S.asrBusy=true;if(!AL){S.srts=[];dirty()}updateDrop();recompute();
+  const t0=Date.now();let i=0;S.asrAbort=new AbortController();
+  const what=AL?'正在用本机识别校准下刀点（找每个字的准确时间）':'正在本机识别字幕';
+  const timer=setInterval(()=>msg(`${what}${C.length>1?`（${i+1}/${C.length}）`:''}… 已用 ${Math.round((Date.now()-t0)/1000)} 秒（一般是视频时长的 1/10 左右）`),500);
+  try{for(;i<C.length;i++){const c=C[i];
+      const r=await fetch('/api/transcribe?name='+encodeURIComponent(c.name),{method:'POST',body:c.file,signal:S.asrAbort.signal});
+      const j=await r.json().catch(()=>({error:'服务没有响应'}));if(!r.ok||j.error)throw new Error(j.error||r.statusText);
+      c.words=j.words||[];if(!AL)S.srts.push({name:stem(c.name)+'.srt',segs:parseSrt(j.srt),raw:j.srt})}
+    clearInterval(timer);S.asrBusy=false;updateDrop();recompute();
+    const sec=Math.round((Date.now()-t0)/1000),nd=S.segs.filter(x=>!x.keep).length;
+    msg(AL?`校准完成（${sec} 秒）：${S.tl?S.tl+'。':''}${S.nAligned||0} 句对上了逐字时间，下刀点贴着真实的声音。判重删掉 ${nd} 处。${S.jsonNote?S.jsonNote+'。':''}${dbWarn()}先点"预览成片"听听。`
+      :`识别完成，用时 ${sec} 秒。判重删掉 ${nd} 处，先点"预览成片"看看。识别错字不影响剪辑；"下载字幕 + 报告"里有原片字幕可以导进剪映改。`)}
+  catch(e){clearInterval(timer);S.asrBusy=false;
+    if(S.asrStopped||e.name==='AbortError'){if(!AL)S.srts=[];updateDrop();recompute();
+      msg(AL?(S.srts.some(s=>s.json)?'已停止校准。现在每个字的位置是按 JSON 里的时间估的，一句话只留后半句这种地方可能剪错（把要留的字跳过）。点视频列表下面的「校准下刀点」重新校准。':'已停止校准。下刀点改按字幕时间和音量估算，可能没那么准。'):'已停止识别。想重新识别，点视频列表下面的「本机重新识别字幕」；也可以拖入剪映导出的 SRT。')}
+    else{updateDrop();recompute();msg((AL?'校准下刀点失败：':'本机识别失败：')+e.message+(AL?'。下刀点改按字幕时间和音量估算。':'。也可以用剪映识别后导出 SRT 拖进来。'),true)}}
+  S.asrStopped=false;render()
+}
+function updateDrop(){
+  const nv=S.clips.length,ns=S.srts.length;
+  $('needV').className='chip'+(nv?' ok':'');$('needV').textContent=nv>1?`视频 ×${nv}`:'视频';
+  $('needS').className='chip'+(ns?' ok':'');$('needS').textContent=ns>1?`SRT ×${ns}`:S.srts[0]&&S.srts[0].json?'字幕（来自 JSON）':'SRT 字幕';
+  $('drop').hidden=!!(nv&&ns);$('vid').hidden=!nv;
+  $('drop').querySelector('b').textContent=nv&&!ns?'再拖入 SRT 字幕或剪好的 JSON':!nv&&ns?'再拖入视频':'把口播视频拖进来（可多段）';
+  if(!ns)$('needS').textContent=S.asr?'SRT 字幕（或本机识别 / 剪辑 JSON）':'SRT 字幕（或剪辑 JSON）';
+}
+async function envelope(c,k,n){
+  await mbReady;
+  const tag=n>1?`（${k}/${n}）${c.name}`:'';
+  msg('正在分析音频，找静音点…'+tag);prog(0);
+  if(MB){
+    const inp=new MB.Input({formats:MB.ALL_FORMATS,source:new MB.BlobSource(c.file)});
+    const dur=await inp.computeDuration();
+    const at=await inp.getPrimaryAudioTrack();if(!at)throw new Error('视频里没有音轨');
+    const N=Math.ceil(dur/FR)+1,sum=new Float64Array(N),cnt=new Uint32Array(N);
+    for await(const{buffer:b,timestamp:ts}of new MB.AudioBufferSink(at).buffers()){
+      const sr=b.sampleRate,ch=b.numberOfChannels,d=[];for(let q=0;q<ch;q++)d.push(b.getChannelData(q));
+      const s0=Math.round(ts*sr),per=sr*FR;
+      for(let i=0;i<b.length;i++){let v=0;for(let q=0;q<ch;q++)v+=d[q][i];v/=ch;const fi=Math.floor((s0+i)/per);if(fi>=0&&fi<N){sum[fi]+=v*v;cnt[fi]++}}
+      prog(ts/dur*100);await new Promise(r=>setTimeout(r));
+    }
+    c.env=new Float32Array(N);for(let i=0;i<N;i++)c.env[i]=cnt[i]?10*Math.log10(sum[i]/cnt[i]+1e-12):-120;c.dur=dur;
+  }else{
+    const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,44100);
+    const ab=await ac.decodeAudioData(await c.file.arrayBuffer());
+    const N=Math.ceil(ab.duration/FR)+1,per=Math.round(ab.sampleRate*FR),d=ab.getChannelData(0),e=new Float32Array(N);
+    for(let i=0;i<N;i++){let q=0,m=0;for(let k2=i*per;k2<Math.min(d.length,(i+1)*per);k2++){q+=d[k2]*d[k2];m++}e[i]=m?10*Math.log10(q/m+1e-12):-120}
+    c.env=e;c.dur=ab.duration;
+  }
+}
+function prog(p){$('prog').hidden=p<0;$('progI').style.width=Math.max(0,Math.min(100,p))+'%'}
+
+/* ---------- 播放器（多段自动切换） ---------- */
+const v=$('vid');let switching=false,drag=null;
+async function showClip(i,t,play){const c=S.clips[i];if(!c)return;
+  if(S.cc!==c){S.cc=c;v.src=c.url;v.controls=true;await new Promise(r=>{v.onloadedmetadata=r;v.onerror=r});renderClips()}
+  v.currentTime=Math.max(0,t);if(play)await v.play().catch(()=>{})}
+const gNow=()=>S.cc?S.cc.start+v.currentTime:0;
+function seekGlobal(T,play){const i=clipAt(T);return showClip(i,T-S.clips[i].start,play)}
+function jump(T){switching=true;return seekGlobal(T,true).finally(()=>{switching=false})}
+/* 拖时间线时只跳到最新的位置：上一次跳转（可能正在换视频段）没完成就合并掉 */
+let seekP=Promise.resolve(),seekWant=null;
+function seekTo(T){const idle=seekWant==null;seekWant=T;
+  if(idle)seekP=seekP.then(()=>{const t=seekWant;seekWant=null;return seekGlobal(t,false)}).catch(()=>{});return seekP}
+/* 成片里从 T 开始该播哪：在保留段里就原地播；落在剪掉的部分就跳到下一段开头；已经过了最后一段返回 null */
+function keptAt(T){const b=S.blocks.find(b=>T<b.ce-0.05);return!b?null:T>=b.cs-0.03?T:b.cs}
+/* 预览是一种模式：开着时播放会自动跳过剪掉的部分。暂停不退出模式，再点从暂停处接着播 */
+function prevLabel(){const t=!S.preview?'▶ 预览成片':v.paused&&!switching&&!drag?'▶ 继续预览':'⏸ 暂停预览';if($('bPrev').textContent!==t)$('bPrev').textContent=t}
+function stopPreview(){S.preview=false;prevLabel()}
+function skipCut(){const T=gNow();
+  if(S.preview&&!switching&&!drag&&!v.seeking&&!v.paused){const B=S.blocks;
+    if(!B.some(b=>T>=b.cs-0.03&&T<b.ce)){const nx=B.find(b=>b.cs>T+1e-3);if(nx)jump(nx.cs);else{v.pause();stopPreview()}}}}
+let stopAt=null;   // 「听原声」播到选区结尾自动停
+function tick(){const T=gNow();
+  if(S.dur){$('ph').style.left=(T/S.dur*100)+'%';follow(T);markNow(T)}
+  if(stopAt!=null&&!v.paused&&T>=stopAt){v.pause();stopAt=null}
+  skipCut();prevLabel();requestAnimationFrame(tick)}
+requestAnimationFrame(tick);
+v.addEventListener('timeupdate',skipCut);   // 页面切到后台时动画帧会停，靠它兜底
+for(const ev of['play','pause','seeked'])v.addEventListener(ev,prevLabel);
+v.addEventListener('ended',()=>{if(switching)return;const i=S.clips.indexOf(S.cc);
+  if(S.preview){const nx=S.blocks.find(b=>b.clip>i);if(nx)jump(nx.cs);else stopPreview()}
+  else if(i>=0&&i<S.clips.length-1){switching=true;showClip(i+1,0,true).finally(()=>{switching=false})}});
+$('bPrev').onclick=()=>{const B=S.blocks;if(!B.length)return;stopAt=null;
+  if(S.preview&&!v.paused){v.pause();return}                       // 暂停：停在原地
+  S.preview=true;const t=keptAt(gNow());jump(t==null?B[0].cs:t).then(prevLabel);prevLabel()};   // 从播放头接着播；已经播完才从头
+
+/* ---------- 时间线：点击定位 · 拖红色播放头拖动 · 拖空白处选出一段手动保留/删除 · 缩放 ----------
+   预览模式不会因为点时间线退出；原来在播就接着播，原来暂停就停在那 */
+const tl=$('tl'),tlw=$('tlw');
+const tAt=e=>{const r=tl.getBoundingClientRect();return Math.max(0,Math.min(0.9999,(e.clientX-r.left)/r.width))*S.dur};
+const pps=()=>tl.getBoundingClientRect().width/S.dur;   // 每秒多少像素
+const nearPh=e=>!!S.cc&&Math.abs(e.clientX-(tl.getBoundingClientRect().left+gNow()*pps()))<=8;
+function scrubStart(T){stopAt=null;drag={play:!v.paused||switching,T};v.pause();seekTo(T)}
+function scrubEnd(){const d=drag;drag=null;if(!d)return;switching=true;
+  seekTo(d.T).then(async()=>{
+    if(S.preview){const t=keptAt(d.T);
+      if(t==null){v.pause();return}                  // 点在最后一段之后：停在那里
+      if(t!==d.T)await seekGlobal(t,false)}          // 点在剪掉的部分：吸到下一段保留的开头
+    if(d.play)await v.play().catch(()=>{})
+  }).finally(()=>{switching=false;prevLabel()})}
+tl.addEventListener('pointerdown',e=>{if(!S.dur||!S.clips.length||e.button>0)return;e.preventDefault();
+  try{tl.setPointerCapture(e.pointerId)}catch(_){}
+  if(nearPh(e)){gest={k:'scrub'};scrubStart(tAt(e))}else gest={k:'tap',x:e.clientX,T:tAt(e)}});
+tl.addEventListener('pointermove',e=>{
+  if(!gest){tl.classList.toggle('scrub',!!S.dur&&nearPh(e));return}
+  const T=tAt(e);
+  if(gest.k==='scrub'){drag.T=T;seekTo(T);return}
+  if(gest.k==='tap'&&Math.abs(e.clientX-gest.x)>4)gest.k='sel';
+  if(gest.k==='sel'){setSel(Math.min(gest.T,T),Math.max(gest.T,T));edgeScroll(e)}});
+function gestEnd(e){const g=gest;gest=null;if(!g)return;const up=e.type==='pointerup';
+  if(g.k==='scrub'){if(up&&drag)drag.T=tAt(e);scrubEnd();return}
+  if(g.k==='sel'){if(sel){const{a,b}=sel;selChars(S.X.filter(x=>cmid(x)>=a&&cmid(x)<=b).map(x=>x.gi),'tl')}return}
+  if(up){clearSel();scrubStart(tAt(e));scrubEnd()}}
+tl.addEventListener('pointerup',gestEnd);tl.addEventListener('pointercancel',gestEnd);
+tl.addEventListener('dblclick',e=>{if(!S.dur||!S.X.length)return;const T=tAt(e);let best=null,bd=1e9;    // 双击：选中这一句的所有字
+  for(const x of S.X){const d=T<x.t0?x.t0-T:T>x.t1?T-x.t1:0;if(d<bd){bd=d;best=x}}
+  if(best&&bd<1)selChars(S.X.filter(x=>x.si===best.si).map(x=>x.gi),'tl')});
+function edgeScroll(e){if(zoom<=1)return;const r=tlw.getBoundingClientRect();if(e.clientX<r.left+24)tlw.scrollLeft-=24;else if(e.clientX>r.right-24)tlw.scrollLeft+=24}
+function follow(T){if(zoom<=1||v.paused||gest)return;const x=T/S.dur*tl.clientWidth;if(x<tlw.scrollLeft||x>tlw.scrollLeft+tlw.clientWidth-16)tlw.scrollLeft=x-tlw.clientWidth*0.15}
+
+/* ---------- 选字：时间线上拖出来的、逐字稿里用鼠标选的，都落到"哪几个字"上 ---------- */
+const cmid=x=>(x.t0+x.t1)/2;
+function drawSel(a,b){const el=$('sel');el.hidden=false;el.style.left=a/S.dur*100+'%';el.style.width=Math.max(b-a,S.dur*0.001)/S.dur*100+'%'}
+function setSel(a,b){sel={a,b,idx:null};drawSel(a,b);$('eHint').hidden=true;$('eSel').style.display='contents';$('eRange').textContent=`${mmss(a)} – ${mmss(b)}`;$('eNow').textContent=''}
+function selChars(idx,from){if(!idx.length){clearSel();return}
+  const X=S.X,a=X[idx[0]].t0,b=X[idx[idx.length-1]].t1;sel={a,b,idx,from};drawSel(a,b);markSel();
+  const t=idx.map(i=>X[i].c).join(''),nk=idx.filter(i=>X[i].keep).length;
+  const info=`「${t.length>16?t.slice(0,7)+'…'+t.slice(-7):t}」${idx.length} 个字，现在留着 ${nk} 个`;
+  $('eHint').hidden=true;$('eSel').style.display='contents';$('eRange').textContent=`${mmss(a)} – ${mmss(b)}`;$('eNow').textContent=info;$('fInfo').textContent=info;
+  if(from==='text')showFtb();else $('ftb').hidden=true}
+function clearSel(){sel=null;$('sel').hidden=true;$('eHint').hidden=false;$('eSel').style.display='none';$('ftb').hidden=true;markSel()}
+function markSel(){if(!S.els)return;for(const el of $('list').querySelectorAll('.c.s'))el.classList.remove('s');if(sel&&sel.idx)for(const i of sel.idx)S.els[i]&&S.els[i].classList.add('s')}
+
+/* 手动修改按字记（第几句第几个字 → 留/删），盖过自动判断；重新判重时照样生效 */
+function snapshot(){S.hist.push({cov:[...S.cov],j:[...S.covJ]});if(S.hist.length>200)S.hist.shift()}
+function applySel(mode){if(!sel||!sel.idx)return;const X=S.X,idx=sel.idx,a=sel.a;snapshot();
+  for(const i of idx){const k=X[i].si+':'+X[i].k;S.covJ.delete(k);if(mode==='auto')S.cov.delete(k);else S.cov.set(k,mode==='keep')}
+  const t=idx.map(i=>X[i].c).join('');getSelection().removeAllRanges();
+  S.out=null;$('bSave').hidden=true;clearSel();recompute();
+  if(v.paused)seekGlobal(Math.max(0,a-2),false);
+  msg(`已${{keep:'保留',del:'删除',auto:'恢复自动判断'}[mode]} ${idx.length} 个字：「${t.length>20?t.slice(0,9)+'…'+t.slice(-9):t}」。播放头放到了前 2 秒，点「预览成片」听听效果；⌘Z / Ctrl+Z 撤销。`)}
+function undo(){const h=S.hist.pop();if(!h)return;S.cov=new Map(h.cov);S.covJ=new Map(h.j);S.out=null;$('bSave').hidden=true;clearSel();recompute();msg('已撤销上一步手动修改。')}
+function hear(){if(!sel)return;stopPreview();const{a,b}=sel;seekGlobal(a,true).then(()=>{stopAt=b})}
+$('eKeep').onclick=()=>applySel('keep');$('eDel').onclick=()=>applySel('del');$('eAuto').onclick=()=>applySel('auto');
+$('eCancel').onclick=()=>{getSelection().removeAllRanges();clearSel()};$('eUndo').onclick=undo;$('eHear').onclick=hear;
+document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]'))return;
+  if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){if(S.hist.length){e.preventDefault();undo()}return}
+  if(!sel||!sel.idx)return;
+  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();applySel('del')}else if(e.key==='Escape'){getSelection().removeAllRanges();clearSel()}});
+
+/* ---------- 逐字剪辑稿：所有字平铺，划掉的会剪掉 ---------- */
+function renderText(){const X=S.X,L=$('list');if(!X.length){L.innerHTML='';S.els=[];return}
+  let h='<div class="txt" id="txt">',last=-1,stamp=-99;
+  for(const x of X){
+    if(x.si!==last){if(last>=0)h+='<span class="g"> </span>';if(x.t0-stamp>=20){h+=`<i class="tm">${mmss0(x.t0)}</i>`;stamp=x.t0}last=x.si}
+    h+=`<span class="c${x.keep?'':' d'}${x.man?' m':''}" data-i="${x.gi}"${!x.keep||x.man?` title="${esc(x.why||'')}"`:''}>${esc(x.c)}</span>`}
+  L.innerHTML=h+'</div>';S.els=[...L.querySelectorAll('.c')];nowEl=null;markSel()}
+function textSel(){const s=getSelection(),T=$('txt');if(!T)return;
+  if(!s.rangeCount||s.isCollapsed){if(sel&&sel.from==='text')clearSel();return}
+  const r=s.getRangeAt(0);if(!T.contains(r.commonAncestorContainer)&&r.commonAncestorContainer!==T)return;
+  const idx=[];for(const el of S.els){if(!r.intersectsNode(el))continue;
+    if(el.contains(r.endContainer)&&r.endOffset===0)continue;                                             // 选区刚好停在这个字前面
+    if(el.contains(r.startContainer)&&r.startContainer.nodeType===3&&r.startOffset>=r.startContainer.length)continue;   // 刚好从这个字后面开始
+    idx.push(+el.dataset.i)}
+  selChars(idx,'text')}
+document.addEventListener('mouseup',e=>{if(!(e.target.closest&&e.target.closest('#ftb')))setTimeout(textSel)});
+document.addEventListener('keyup',e=>{if(e.shiftKey)textSel()});
+function showFtb(){const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0).getBoundingClientRect(),f=$('ftb');f.hidden=false;
+  const top=r.top+scrollY-f.offsetHeight-8;f.style.top=(top<scrollY+4?r.bottom+scrollY+8:top)+'px';
+  f.style.left=Math.max(scrollX+8,Math.min(r.left+scrollX,scrollX+innerWidth-f.offsetWidth-8))+'px'}
+document.body.appendChild($('ftb'));   // 按整页坐标定位
+$('ftb').addEventListener('mousedown',e=>e.preventDefault());   // 点工具条不丢选区
+$('ftb').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;b.dataset.a==='hear'?hear():applySel(b.dataset.a)});
+$('list').addEventListener('click',e=>{const c=e.target.closest('.c');if(!c||!getSelection().isCollapsed)return;const x=S.X[+c.dataset.i];if(!x)return;
+  stopAt=null;const T=Math.max(0,x.t0-0.05);
+  if(v.paused&&!switching){seekGlobal(T,false);return}                     // 没在播：只把播放头挪过去，不自动播
+  if(S.preview&&x.keep){const t=keptAt(x.t0);jump(t==null?x.t0:t)}      // 正在预览、点的是留着的字：从这里接着预览
+  else{stopPreview();seekGlobal(T,true)}});                               // 正在播：从这个字接着播原片
+let nowEl=null;   // 正在播的字
+function markNow(T){const X=S.X;if(!S.els||!X.length)return;let lo=0,hi=X.length-1,f=-1;while(lo<=hi){const m=(lo+hi)>>1;if(X[m].t0<=T){f=m;lo=m+1}else hi=m-1}
+  const el=f>=0&&T<=X[f].t1+0.3?S.els[f]:null;if(el!==nowEl){nowEl&&nowEl.classList.remove('now');el&&el.classList.add('now');nowEl=el}}
+
+/* 缩放：+/− 按钮，或在时间线上 ⌘/Ctrl + 滚轮、触控板双指捏合 */
+function setZoom(z,T,cx){if(!S.dur)return;zoom=Math.max(1,Math.min(64,z));tl.style.width=zoom*100+'%';
+  const r=tlw.getBoundingClientRect();if(T==null){T=gNow();cx=r.left+r.width/2}
+  tlw.scrollLeft=T/S.dur*tl.clientWidth-(cx-r.left);
+  $('zLbl').textContent=(zoom<10?+zoom.toFixed(1):Math.round(zoom))+'×';$('zOut').disabled=zoom<=1;$('zIn').disabled=zoom>=64;visRange()}
+$('zIn').onclick=()=>setZoom(zoom*2);$('zOut').onclick=()=>setZoom(zoom/2);
+tlw.addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey)||!S.dur)return;e.preventDefault();setZoom(zoom*Math.exp(-e.deltaY*0.005),tAt(e),e.clientX)},{passive:false});
+tlw.addEventListener('scroll',visRange);
+$('clipList').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.play!==undefined){stopPreview();showClip(+d.play,0,false);return}
+  if(d.up!==undefined||d.dn!==undefined){const i=+(d.up??d.dn),j=d.up!==undefined?i-1:i+1;[S.clips[i],S.clips[j]]=[S.clips[j],S.clips[i]];dirty();recompute();
+    if(S.srts.length===1&&S.clips.length>1)msg('注意：只有一个字幕时，视频顺序必须和剪映时间轴一致，否则字幕会对不上。');return}
+  if(d.rm!==undefined){const c=S.clips.splice(+d.rm,1)[0];URL.revokeObjectURL(c.url);if(S.cc===c){S.cc=null;v.removeAttribute('src');v.load();if(S.clips.length)showClip(0,0,false)}dirty();updateDrop();recompute()}});
+$('clear').onclick=()=>{stopPreview();for(const c of S.clips)URL.revokeObjectURL(c.url);S.clips=[];S.srts=[];S.cc=null;v.removeAttribute('src');v.load();dirty();updateDrop();recompute();msg('已清空。把视频和字幕拖进来。')};
+$('addMore').onclick=()=>$('pick').click();
+$('asrBtn').onclick=()=>{if(S.srts.some(s=>s.json)&&S.clips.some(c=>!c.words)){transcribeAll('align');return}
+  if(S.srts.length&&!confirm('用本机识别的字幕替换现在的字幕？你自己的字幕会被换掉（文件本身不受影响）。'))return;transcribeAll()};
+$('asrStop').onclick=()=>{if(!S.asrBusy)return;S.asrStopped=true;S.asrAbort&&S.asrAbort.abort();fetch('/api/cancel',{method:'POST'}).catch(()=>{});msg('正在停止…')};
+
+/* ---------- 导出视频（WebCodecs 硬件编码） ---------- */
+/* B = 要导出的区间；raw = 不是剪辑成片（没字幕时把几段原片原样合成一条，交给抠像用），结果只返回、不放进 S.out */
+async function exportVideo(B=S.blocks,raw=false){let ret=null;
+  S.busy=true;render();S.out=null;$('bSave').hidden=true;prog(0);
+  const t0=performance.now(),C=S.clips,ctx=new Map();
+  const open=async c=>{if(!ctx.has(c)){const inp=new MB.Input({formats:MB.ALL_FORMATS,source:new MB.BlobSource(c.file)});const vt=await inp.getPrimaryVideoTrack(),at=await inp.getPrimaryAudioTrack();
+    ctx.set(c,{vt,at,vsink:new MB.VideoSampleSink(vt),asink:at?new MB.AudioBufferSink(at):null})}return ctx.get(c)};
+  try{
+    const F=await open(C[B[0].clip]),vt=F.vt;
+    const rot=await vt.getRotation(),w=await vt.getCodedWidth(),h=await vt.getCodedHeight();
+    const st=await vt.computePacketStats(120);
+    const fps=st.averagePacketRate||30,vbr=Math.round(Math.min(25e6,Math.max(6e6,st.averageBitrate||8e6)));   // 编码器只收整数码率
+    const vc=await MB.getFirstEncodableVideoCodec(['avc','hevc','vp9'],{width:w,height:h});
+    if(!vc)throw new Error('这个浏览器不支持视频编码，请用 Chrome');
+    const out=new MB.Output({format:new MB.Mp4OutputFormat({fastStart:'in-memory'}),target:new MB.BufferTarget()});
+    const vcfg={codec:vc,quality:new MB.Quality({bitrate:vbr}),keyFrameInterval:2};if(C.length>1)vcfg.sizeChangeBehavior='contain';
+    const vs=new MB.VideoSampleSource(vcfg);out.addVideoTrack(vs,{rotation:rot,frameRate:fps});
+    let as=null,asr=48000,ach=2;
+    const anyA=[];for(const c of C)if(B.some(b=>C[b.clip]===c))anyA.push((await open(c)).at);
+    const fa=anyA.find(Boolean);
+    if(fa){asr=await fa.getSampleRate();ach=await fa.getNumberOfChannels();
+      const ac=await MB.getFirstEncodableAudioCodec(['aac','opus'],{numberOfChannels:ach,sampleRate:asr});
+      if(!ac)throw new Error('这个浏览器不支持音频编码');
+      as=new MB.AudioBufferSource({codec:ac,quality:new MB.Quality({bitrate:192e3})});out.addAudioTrack(as)}
+    await out.start();
+    const total=B.reduce((a,b)=>a+b.ce-b.cs,0);let off=0,last=-1;
+    for(const b of B){
+      const c=C[b.clip],X=await open(c),lcs0=b.cs-c.start,lce=b.ce-c.start;
+      for await(const s of X.vsink.samples(lcs0,lce)){
+        if(s.timestamp>=lce){s.close();break}
+        const t=off+Math.max(0,s.timestamp-lcs0);
+        if(t<=last+1e-4){s.close();continue}
+        s.setTimestamp(t);await vs.add(s);s.close();last=t;
+        prog((t/total)*100);msg(`${raw?'正在把几段原片合成一条':'正在导出'}… ${mmss(t)} / ${mmss(total)}（编码器 ${vc.toUpperCase()}${C.length>1?`，片段 ${b.clip+1}/${C.length}`:''}）`)}
+      if(as){
+        const a0=Math.round(off*asr),a1=Math.round((off+b.ce-b.cs)*asr),len=a1-a0,ch=[];for(let q=0;q<ach;q++)ch.push(new Float32Array(len));
+        if(X.asink)for await(const{buffer:ab,timestamp:ts}of X.asink.buffers(lcs0,lce)){
+          const sr=ab.sampleRate,nch=ab.numberOfChannels,d0=Math.round((ts-lcs0)*asr),n=Math.ceil(ab.length*asr/sr);
+          for(let q=0;q<ach;q++){const src=ab.getChannelData(Math.min(q,nch-1));
+            for(let j=Math.max(0,-d0);j<n&&d0+j<len;j++)ch[q][d0+j]=src[sr===asr?j:Math.min(ab.length-1,Math.floor(j*sr/asr))]}}
+        const fl=Math.min(Math.round(FADE*asr),len>>2);
+        for(const d of ch)for(let k=0;k<fl;k++){const gg=k/fl;d[k]*=gg;d[len-1-k]*=gg}
+        const buf=new AudioBuffer({length:Math.max(1,len),numberOfChannels:ach,sampleRate:asr});ch.forEach((d,q)=>buf.copyToChannel(d,q));
+        await as.add(buf)}
+      off+=b.ce-b.cs}
+    await out.finalize();
+    if(raw){ret=new Blob([out.target.buffer],{type:'video/mp4'});prog(-1);S.busy=false;render();return ret}
+    S.out=ret=new Blob([out.target.buffer],{type:'video/mp4'});
+    prog(-1);msg(`导出完成：${mmss(total)}，${(S.out.size/1048576).toFixed(1)} MB，用时 ${Math.round((performance.now()-t0)/1000)} 秒。点"保存 MP4"存到电脑。`);
+    $('bSave').hidden=false;
+  }catch(e){console.error(e);prog(-1);ret=null;msg(raw?'合并原片失败：'+(e.message||e):'导出失败：'+(e.message||e)+'。可以改用"复制 ffmpeg 命令"在终端里导出。',true)}
+  S.busy=false;render();return ret;
+}
+$('bExp').onclick=()=>{stopPreview();v.pause();exportVideo()};   // 不带参数：按现在的剪辑导出
+
+/* ---------- 保存 ---------- */
+let dl=null;
+(async()=>{try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){dl=null}})();
+const base=()=>!S.clips.length?'口播':stem(S.clips[0].name)+(S.clips.length>1?`_等${S.clips.length}段`:'');
+async function save(filename,data){
+  if(!dl){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);msg('已下载：'+filename+'（在浏览器的下载文件夹里）');return}
+  try{await dl.save({filename,data});msg('已交给浏览器保存：'+filename)}
+  catch(e){msg(e&&e.code==='declined'?'已取消保存。':'保存失败：'+(e&&e.message||e),true)}}
+$('bSave').onclick=()=>S.out&&save(base()+'_剪辑.mp4',S.out);
+
+/* ---------- 人物抠像：把剪好的成片交给本机服务（matte.py），变成背景透明的视频 ---------- */
+let mcfg={q:'fine',fps:'src',fmt:'prores'};try{Object.assign(mcfg,JSON.parse(localStorage.getItem('autocut-matte')||'{}'))}catch(e){}
+for(const[id,k]of[['mQ','q'],['mFps','fps'],['mFmt','fmt']]){$(id).value=mcfg[k];if(!$(id).value)$(id).selectedIndex=0;mcfg[k]=$(id).value;
+  $(id).onchange=()=>{mcfg[k]=$(id).value;try{localStorage.setItem('autocut-matte',JSON.stringify(mcfg))}catch(e){}}}
+fetch('/api/matte').then(r=>r.ok?r.json():{ok:false}).then(j=>{S.matte=!!j.ok;render()}).catch(()=>{});
+const gb=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':Math.round(n/1048576)+' MB';
+const took=s=>s<90?Math.round(s)+' 秒':(s/60).toFixed(s<600?1:0)+' 分钟';
+const mCancel=()=>fetch('/api/matte/cancel',{method:'POST'}).catch(()=>{});
+function mSave(){if(!S.mj)return;const a=document.createElement('a');a.href='/api/matte/file?id='+S.mj.id;a.download='';document.body.appendChild(a);a.click();a.remove();mWatch(S.mj.id)}
+/* 浏览器一下载完，本机服务就把临时文件删掉（不留缓存）；这边跟着把「保存透明视频」收起来 */
+let mWatching=null;
+async function mWatch(id){if(mWatching===id)return;mWatching=id;
+  while(S.mj&&S.mj.id===id){await new Promise(r=>setTimeout(r,1500));
+    const ok=await fetch('/api/matte/status?id='+id).then(r=>r.ok).catch(()=>false);
+    if(!ok){if(S.mj&&S.mj.id===id){S.mj=null;render();if(!S.busy)msg('透明视频已经存到浏览器的下载文件夹，本机的临时文件已删除，没有留缓存。')}break}}
+  if(mWatching===id)mWatching=null}
+const mKey=()=>S.srts.length?S.out:'原片|'+S.clips.map(c=>c.name+'|'+c.file.size).join('|');   // 抠的是哪一版：剪过的成片，或者没剪的原片
+async function matteVideo(){
+  const raw=!S.srts.length;let src;
+  if(raw){                                                // 没放字幕：不剪辑，整条原片直接抠
+    if(S.clips.length===1)src=S.clips[0].file;
+    else{src=await exportVideo(S.clips.map((c,i)=>({clip:i,cs:c.start,ce:c.start+c.dur})),true);if(!src)return}}
+  else{if(!S.out){await exportVideo();if(!S.out)return}src=S.out}   // 有字幕：先按现在的剪辑导出成片，抠的是剪完之后的
+  const key=mKey();S.mj=null;S.busy=S.mBusy=true;S.mStop=false;render();prog(0);
+  try{
+    msg(raw?`没放字幕，不剪辑，直接抠整条原片（${gb(src.size)}）；正在交给本机…`:`成片已导出（${gb(src.size)}），正在交给本机抠像…`);
+    const r=await fetch('/api/matte?'+new URLSearchParams({name:base()+(raw?'':'_剪辑'),quality:mcfg.q,fps:mcfg.fps,fmt:mcfg.fmt}),{method:'POST',body:src});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'本机服务没有响应（要用「启动网页版.command」打开）');
+    if(S.mStop)await mCancel();
+    while(!S.mStop){
+      await new Promise(r=>setTimeout(r,700));if(S.mStop)break;
+      const s=await fetch('/api/matte/status?id='+j.id).then(r=>r.json());
+      if(s.state==='done'){S.mj={id:j.id,key};
+        msg(`抠像完成：${s.w}×${s.h}，${+s.fps.toFixed(2)} 帧，${gb(s.size)}，用时 ${took(s.sec)}。已经开始下载到浏览器的下载文件夹（文件大，要等它下完），下完临时文件自动删除；没开始下载就点「保存透明视频」（关掉或刷新这个页面前点，否则临时文件会被清掉）。`);mSave();break}
+      if(s.state!=='run')throw new Error(s.error||'抠像被中断了');
+      if(s.stage==='run'&&s.n){prog(s.n/s.total*100);
+        msg(`正在抠像… ${s.n} / ${s.total} 帧（${s.speed?`每秒 ${s.speed.toFixed(1)} 帧，还要约 ${took((s.total-s.n)/s.speed)}；`:''}文件大约 ${gb(j.est)}）`)}
+      else if(s.stage==='model'&&s.p)msg(`第一次用，正在下载抠像模型（103 MB，只下这一次）… ${Math.round(s.p*100)}%`);
+      else msg('正在载入抠像模型…')}
+    if(S.mStop)msg(raw?'已停止抠像。':'已停止抠像。成片还在，可以点「保存 MP4」，或者再点一次重新抠。');
+  }catch(e){console.error(e);if(S.mStop)msg('已停止抠像。');else msg('抠像失败：'+(e.message||e),true)}
+  S.busy=S.mBusy=false;prog(-1);render()}
+$('bMatte').onclick=()=>{stopPreview();v.pause();matteVideo()};
+$('mStop').onclick=()=>{S.mStop=true;mCancel();msg('正在停止抠像…')};
+$('bMSave').onclick=mSave;
+addEventListener('pagehide',()=>{if(S.mBusy||S.mj)navigator.sendBeacon('/api/matte/cancel')});   // 关掉网页：别让它在后台白跑，抠好没下载的临时文件也删掉（已经在下载的不受影响）
+function outT(t){let off=0;for(const b of S.blocks){if(t<b.cs)return off;if(t<=b.ce)return off+t-b.cs;off+=b.ce-b.cs}return off}
+function newSrt(){const L=[];let n=1;for(const s of S.segs){if(!s.keep)continue;const a=outT(s.start),z=outT(s.end);if(z-a<0.05)continue;L.push(`${n++}\n${fmtTs(a)} --> ${fmtTs(z)}\n${s.text}\n`)}return L.join('\n')}
+function report(){const out=S.blocks.reduce((a,b)=>a+b.ce-b.cs,0),multi=S.clips.length>1,C=S.clips;
+  return[`原字幕 ${S.segs.length} 句，保留 ${S.segs.filter(s=>s.keep).length} 句，成片约 ${out.toFixed(1)} 秒，共 ${S.blocks.length} 段拼接。`+(S.nShort?`压短了 ${S.nShort} 处超过 ${cfg.pause} 秒的停顿。`:'')+(S.tl?`\n${S.tl}。`:''),
+    ...(multi?['','视频片段（按此顺序拼接）：',...C.map((c,i)=>`  片段${i+1}  ${c.name}  ${c.dur.toFixed(1)} 秒`)]:[]),'',
+    ...S.segs.map((s,i)=>`[${s.keep?'保留':'删除'}] #${i+1} ${multi?`片段${s.clip+1} ${fmtTs(s.start-C[s.clip].start)}`:fmtTs(s.start)}  ${s.text}${s.why?'    ← '+s.why:''}`),'',
+    '保留区间（各片段自己的时间）：',...S.blocks.map(b=>`  ${multi?`片段${b.clip+1} `:''}${fmtTs(b.cs-C[b.clip].start)} → ${fmtTs(b.ce-C[b.clip].start)}`)].join('\n')+'\n'}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function zip(files){const te=new TextEncoder(),parts=[],cen=[];let off=0;
+  for(const[name,str]of files){const nm=te.encode(name),data=te.encode(str);let c=0xFFFFFFFF;for(const x of data)c=CRC[(c^x)&255]^(c>>>8);c=(c^0xFFFFFFFF)>>>0;
+    const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint32(14,c,true);lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);lh.setUint16(26,nm.length,true);
+    const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint32(16,c,true);ch.setUint32(20,data.length,true);ch.setUint32(24,data.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+    parts.push(lh.buffer,nm,data);cen.push(ch.buffer,nm);off+=30+nm.length+data.length}
+  const cs=cen.reduce((a,x)=>a+x.byteLength,0),end=new DataView(new ArrayBuffer(22));end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,cs,true);end.setUint32(16,off,true);
+  return new Blob([...parts,...cen,end.buffer],{type:'application/zip'})}
+$('bSub').onclick=()=>save(base()+'_剪辑字幕.zip',zip([[base()+'_剪辑.srt',newSrt()],[base()+'_剪辑报告.txt',report()],...S.srts.filter(x=>x.raw).map(x=>[stem(x.name)+'_原片字幕.srt',x.raw])]));
+
+/* ---------- 剪辑 JSON：逐字规定留哪些、删哪些（可以交给 AI 生成，再导入） ----------
+   格式：{"format":"autocut-keep/1","lines":[{"i":行号,"t":开始秒数,"text":原文,"keep":要保留的字,"why":理由?}, …]}
+   keep 只写要留的字（从 text 里按顺序挑出来）；"" = 整行删，true / 和 text 一样 = 整行留。
+   导入时按字对回原文；同样的字出现好几遍时，优先对到后面那遍（口播习惯是留最后一遍）。 */
+const AI_PROMPT=`你是一名口播视频剪辑师。下面是一条口播视频的逐句字幕（语音识别出来的，可能有同音错字）。博主录的时候，一句话说坏了就会马上重说，所以原片里有大量重复的旧版本、说一半的残句和嘟囔。你的任务：逐字判断每个字留还是删，只留每句话**最后、最完整的那一遍**。
+
+## 输入格式
+
+一个 JSON，\`lines\` 里每条是一行字幕：
+
+- \`i\`：第几行（不要改）
+- \`t\`：这行开始的秒数（用来判断两遍之间隔了多久）
+- \`text\`：这行的原文（只有文字和数字，没有标点）
+
+## 剪辑规则（按博主的习惯）
+
+1. **同一句说了好几遍，只留最后一遍。** 前面几遍哪怕不完整、换了几个词、调了语序、多说或少说了几个字，都算旧版本，删掉。旧版本可能在一行的开头、中间，也可能跨好几行。
+2. **说一半就重来，删前面的半截。** 「你半夜你半夜修好线上故障」→ 只留「你半夜修好线上故障」；「观察中观察者模式啊」→ 只留「观察者模式啊」；「把bug改把bug改名成feature啊」→ 只留「把bug改名成feature啊」。
+3. **一行的前半截是旧版本、后半截是新的一遍时，只删前半截**，后半截保留。判断要精确到字，不要整行一刀切。
+4. **重说之间的嘟囔、自我纠正删掉**：「呃说错了」「不对」「重来」「我再说一遍」这类。
+5. **旧版本剩下的尾巴一起删**：「大概你做完了就大概 / 你做完了就不大概了」→ 第一行整行删，第二行保留。
+6. **前后都停顿、只有几个字的残句**，后面很快又完整说了，删掉（「它是真」「观察中」）。
+7. **隔了很久才重录的**（几十秒甚至几分钟后又说了几乎一样的话），删前面那遍。
+8. **试音删掉**：只念数字的一行（「1234567」）。
+
+## 不要删的
+
+- **故意的重复和排比**：「工厂的工厂」「我们再加一把锁，加一把锁还不放心」是修辞，保留。
+- **只差序号或数字的平行句不是重说**：「第一个问题…」「第二个问题…」都保留。
+- **没有在后面重新说过的内容**，哪怕啰嗦也保留。你只删重复和废话，不做内容取舍。
+- **保留的句子末尾的语气词**（啊、呀、吧、呢、嘛）跟着保留，不要单独剪掉。
+- 识别错字按读音比较：「接口」和「借口」、「的」和「得」算同一个字。
+
+## 输出格式
+
+只输出一个 JSON，不要任何解释。\`format\` 照抄，\`lines\` 里**每一行都要输出，顺序不变**，\`i\`、\`t\`、\`text\` 原样照抄，每行再加一个 \`keep\`：
+
+- \`keep\`：这一行要保留的字，**只能从 \`text\` 里按原顺序挑字，原样抄下来**，不能改字、加字、调顺序、加标点。
+- 整行删掉：\`"keep": ""\`。整行保留：\`keep\` 和 \`text\` 一样。
+- 可选 \`why\`：删字的简短理由（10 个字以内，比如「后面重说了」「说一半重来」「嘟囔」），没删字就不写。
+
+示例输入：
+
+\`\`\`json
+{
+ "format": "autocut-keep/1",
+ "lines": [
+  {"i":1,"t":1.0,"text":"今天我们来聊聊怎么进大厂"},
+  {"i":2,"t":3.5,"text":"呃说错了"},
+  {"i":3,"t":5.0,"text":"今天我们来聊聊怎么进大厂"},
+  {"i":4,"t":8.0,"text":"首先你得有一份好简历"},
+  {"i":5,"t":10.5,"text":"其次面试的时候"},
+  {"i":6,"t":12.6,"text":"其次面试的时候要自信一点"},
+  {"i":7,"t":15.8,"text":"你半夜你半夜修好线上故障"}
+ ]
+}
+\`\`\`
+
+示例输出：
+
+\`\`\`json
+{
+ "format": "autocut-keep/1",
+ "lines": [
+  {"i":1,"t":1.0,"text":"今天我们来聊聊怎么进大厂","keep":"","why":"后面重说了"},
+  {"i":2,"t":3.5,"text":"呃说错了","keep":"","why":"嘟囔"},
+  {"i":3,"t":5.0,"text":"今天我们来聊聊怎么进大厂","keep":"今天我们来聊聊怎么进大厂"},
+  {"i":4,"t":8.0,"text":"首先你得有一份好简历","keep":"首先你得有一份好简历"},
+  {"i":5,"t":10.5,"text":"其次面试的时候","keep":"","why":"后面重说了"},
+  {"i":6,"t":12.6,"text":"其次面试的时候要自信一点","keep":"其次面试的时候要自信一点"},
+  {"i":7,"t":15.8,"text":"你半夜你半夜修好线上故障","keep":"你半夜修好线上故障","why":"说一半重来"}
+ ]
+}
+\`\`\`
+
+下面是要剪的这条视频：
+`;
+function linesOf(){const by=new Map();for(const x of S.X){if(!by.has(x.si))by.set(x.si,[]);by.get(x.si).push(x)}return by}
+function keepJson(withKeep=true){const L=[...linesOf()].map(([si,xs])=>{const o={i:si+1,t:Math.round(xs[0].t0*10)/10,text:xs.map(x=>x.c).join('')};if(withKeep)o.keep=xs.filter(x=>x.keep).map(x=>x.c).join('');return JSON.stringify(o)});
+  return `{\n "format": "autocut-keep/1",\n "lines": [\n  ${L.join(',\n  ')}\n ]\n}\n`}
+const stripFence=t=>{t=String(t).trim().replace(/^```[a-z]*\s*/i,'').replace(/\s*```$/,'');const a=t.indexOf('{'),b=t.lastIndexOf('}'),c=t.indexOf('[');return c>=0&&(a<0||c<a)?t.slice(c,t.lastIndexOf(']')+1):a>=0?t.slice(a,b+1):t};
+async function loadJson(f){let j;try{j=JSON.parse(stripFence(await f.text()))}catch(e){msg(`${f.name} 不是有效的 JSON：${e.message}`,true);return false}return applyJson(j)}
+/* 粘贴或拖进来的文字：认出是剪辑 JSON 就套用。返回 true = 已套用（或等字幕好了再套用） */
+function applyText(t){let j;try{j=JSON.parse(stripFence(t))}catch(e){msg('粘贴的内容不是有效的 JSON：'+e.message,true);return false}return applyJson(j)}
+/* JSON 每行只有开始时间：结束时间取下一行开始前一点，最长按语速估（每字 0.22 秒 + 0.5 秒），校准时会按真实声音修正 */
+function jsonSegs(lines){const a=lines.filter(L=>L&&typeof L==='object'&&isFinite(+L.t)&&String(L.text??'').trim()).map(L=>({t:+L.t,text:String(L.text).trim()})).sort((x,y)=>x.t-y.t),o=[];
+  a.forEach((L,k)=>{const n=[...L.text].filter(isAN).length,nx=a[k+1],cap=L.t+0.22*n+0.5;let end=nx?Math.min(cap,nx.t-0.02):cap;if(S.dur)end=Math.min(end,S.dur);if(end<=L.t)end=L.t+0.2;o.push({start:L.t,end,text:L.text})});return o}
+function applyJson(j){try{return applyJson0(j)}catch(e){console.error(e);msg('导入剪辑 JSON 时出错了：'+e.message,true);return false}}
+function applyJson0(j){
+  const lines=Array.isArray(j)?j:j&&j.lines;if(!Array.isArray(lines)){msg('JSON 里没找到 lines 列表，格式见「AI剪辑提示词.md」。',true);return false}
+  if(!S.srts.length&&S.clips.length){   // 只放了视频、还没字幕：JSON 里每行的原文和开始时间就是字幕，直接拿来用
+    const segs=jsonSegs(lines);
+    if(segs.length){S.srts=[{name:'剪辑 JSON 里的字幕',segs,json:true}];S.pendingJson=j;S.jsonNote='';updateDrop();recompute();
+      if(S.asr&&S.clips.every(c=>c.env)&&S.clips.some(c=>!c.words))setTimeout(()=>transcribeAll('align'));   // 还在读视频的话，读完会自动校准
+      else if(!S.asr&&S.X.length)msg((S.jsonNote||'已按 JSON 剪好')+'。没有本机识别，下刀点按 JSON 里的时间和音量估算，可能差一点，预览时留意句子开头结尾。');
+      return true}}
+  if(!S.X.length){S.pendingJson=j;S.jsonNote='';msg('剪辑 JSON 已读取，字幕和视频准备好后会自动套用。');return true}
+  const by=linesOf(),lc=c=>c.toLowerCase(),clean=t=>[...String(t??'')].filter(isAN).map(lc),key=xs=>xs.map(x=>lc(x.c)).join('');
+  const byText=new Map();for(const[si,xs]of by){const k=key(xs);if(!byText.has(k))byText.set(k,[]);byText.get(k).push(si)}
+  if(!lines.some(L=>L&&typeof L==='object'&&L.keep!==undefined)){msg('这份 JSON 里没有 keep（还没剪过，像是发给 AI 的原文），没有改动。把 AI 回复的 JSON 粘过来就行。',true);return false}
+  const was=new Map(S.X.map(x=>[x.si+':'+x.k,x.keep])),hist0=S.hist.length,cov0=[...S.cov],covJ0=[...S.covJ];
+  snapshot();let nl=0,bad=0,nk=0,nd=0,nf=0,last=-1;const miss=[],used=new Set();
+  for(const L of lines){if(!L||typeof L!=='object'||L.keep===undefined)continue;/* 没写 keep 的行：不动，按自动判断 */const tx=clean(L.text).join('');let si=Number.isInteger(+L.i)?+L.i-1:-1;
+    if(!(by.has(si)&&!used.has(si)&&(!tx||key(by.get(si))===tx))){const c=(byText.get(tx)||[]).filter(q=>!used.has(q));si=c.find(q=>q>last)??c[0]??-1}   // 行号对不上：按原文找
+    let fz=false;
+    if(si<0&&tx.length>=2){   // 原文对不上（多半是重新识别过，个别字不一样）：在时间附近找文字最像的一行
+      const T=+L.t,A=[...tx];let best=-1,bs=0;
+      for(const[q,xs]of by){if(used.has(q)||(isFinite(T)&&Math.abs(xs[0].t0-T)>20))continue;const b=xs.map(x=>lc(x.c)),sc=lcsRow(A,b)[b.length]/Math.max(A.length,b.length);if(sc>bs){bs=sc;best=q}}
+      if(bs>=0.6){si=best;fz=true}}
+    if(si<0||!by.has(si)){miss.push(L.i??'?');continue}
+    used.add(si);last=si;const xs=by.get(si),n=xs.length;let ks;
+    if(L.keep===true)ks=new Set(xs.keys());
+    else if(L.keep===false||L.keep==null)ks=new Set();
+    else if(fz){   // 先在 JSON 原文里标出留哪些字，再按对齐把留/删搬到这一行；对不上的字跟着前一个字走
+      nf++;const A=[...tx],want=clean(L.keep),kA=new Set(lcsHits([...A].reverse(),[...want].reverse()).map(r=>A.length-1-r)),pr=lcsPairs(xs.map(x=>lc(x.c)),A),m=new Map(pr.map(([k,a])=>[k,kA.has(a)]));
+      ks=new Set();let cur=pr.length?m.get(pr[0][0]):false;for(let k=0;k<n;k++){if(m.has(k))cur=m.get(k);if(cur)ks.add(k)}}
+    else{const want=clean(L.keep),h=lcsHits(xs.map(x=>lc(x.c)).reverse(),[...want].reverse());ks=new Set(h.map(r=>n-1-r));if(h.length<want.length)bad++}
+    const why=typeof L.why==='string'?L.why.slice(0,40):'';
+    xs.forEach((x,k)=>{const kk=x.si+':'+x.k,v=ks.has(k);S.cov.set(kk,v);S.covJ.set(kk,v?'':why);v?nk++:nd++});nl++}
+  if(!nl){S.cov=new Map(cov0);S.covJ=new Map(covJ0);S.hist.length=hist0;msg(`JSON 里的 ${lines.length} 行一行都没对上这条视频的字幕（行号和原文都不一样），没有改动。是不是别的视频的 JSON？`,true);return false}
+  S.out=null;$('bSave').hidden=true;clearSel();recompute();
+  let ch=0;const G=[];for(const x of S.X){const w=was.get(x.si+':'+x.k);if(w===x.keep)continue;ch++;   // 改动的字连成一段段，提示里列出来
+    const l=G[G.length-1];if(l&&l.si===x.si&&l.k1===x.k-1&&l.keep===x.keep){l.s+=x.c;l.k1=x.k}else G.push({si:x.si,k1:x.k,keep:x.keep,s:x.c,t:x.t0})}
+  S.jsonNote=`已按 JSON 设置 ${nl} 行（保留 ${nk} 字、删除 ${nd} 字）`+(ch?`，比导入前改了 ${ch} 个字`:'，和导入前的剪辑完全一样，所以时间线和预览没有变化')+(nf?`；${nf} 行和现在的字幕有个别字不一样（重新识别过？），按时间和文字最接近的一行对上`:'')+(bad?`；${bad} 行的 keep 里有原文没有的字，已按最接近的对上`:'')+(miss.length?`；${miss.length} 行没对上原文（${miss.slice(0,5).map(x=>'第 '+x+' 行').join('、')}${miss.length>5?'…':''}），这些行没改`:'');
+  msg(S.jsonNote+'。和自动判断不一样的字有下划线；⌘Z / Ctrl+Z 撤销。');
+  if(G.length)$('msg').insertAdjacentHTML('beforeend','<span class="jch"><br>改动在这些地方（点一下跳到前面一点，开着「预览成片」就能听出区别）：'+G.slice(0,40).map(g=>`<button class="lk" data-seek="${g.t.toFixed(2)}">${mmss0(g.t)} ${g.keep?'改成保留':'改成删掉'}「${esc(g.s.length>10?g.s.slice(0,10)+'…':g.s)}」</button>`).join('　')+(G.length>40?`　…一共 ${G.length} 处`:'')+'</span>');
+  $('msg').scrollIntoView({block:'nearest',behavior:'smooth'});return true}
+$('msg').addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-seek]');if(!b)return;stopAt=null;seekGlobal(Math.max(0,+b.dataset.seek-1.5),!v.paused)});
+$('bJsonOut').onclick=()=>save(base()+'_剪辑.json',keepJson());
+/* 导入剪辑 JSON：弹窗里粘贴、拖文件/文字、或选文件，认出来就直接套用 */
+const jd=$('jdlg'),jt=$('jtxt'),jerr=t=>{$('jerr').textContent=t||''};
+function jDone(ok){if(ok){if(jd.open)jd.close()}else jerr($('msg').textContent)}
+function jTry(t,auto){t=String(t||'').trim();if(!t){if(!auto)jerr('先把 AI 回复的 JSON 粘贴到框里，或拖一个 .json 文件进来。');return}
+  if(auto&&!/"lines"\s*:|"keep"\s*:/.test(t))return;jDone(applyText(t))}
+$('bJsonIn').onclick=()=>{jt.value='';jerr('');jd.showModal();jt.focus()};
+$('jOk').onclick=()=>jTry(jt.value);
+$('jCancel').onclick=()=>jd.close();
+$('jFile').onclick=()=>$('pickJson').click();
+jt.addEventListener('paste',()=>setTimeout(()=>jTry(jt.value,true)));   // 粘进框里就套用
+for(const ev of['dragenter','dragover'])jt.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();jt.classList.add('over')});
+jt.addEventListener('dragleave',()=>jt.classList.remove('over'));
+jt.addEventListener('drop',async e=>{e.preventDefault();e.stopPropagation();jt.classList.remove('over');const f=e.dataTransfer.files[0];
+  const t=f?await f.text():e.dataTransfer.getData('text/plain');jt.value=t;jTry(t)});
+$('pickJson').onchange=async()=>{const f=$('pickJson').files[0];$('pickJson').value='';if(!f)return;
+  if(jd.open){const t=await f.text();jt.value=t;jTry(t)}else await loadJson(f)};
+$('bAi').onclick=async()=>{const t=AI_PROMPT+'\n```json\n'+keepJson(false)+'```\n',n=linesOf().size;
+  try{await navigator.clipboard.writeText(t);msg(`已复制：剪辑提示词 + 这条视频的 ${n} 行字幕。粘贴给 ChatGPT / Claude 等 AI，把它回复的 JSON 复制下来，回到这个页面按 ⌘V（或存成 .json 拖进来）就会套用。`)}
+  catch(e){save(base()+'_AI剪辑提示词.txt',t)}};
+const typing=el=>!!(el&&el.closest&&(el.closest('textarea,[contenteditable],select')||el.matches('input')&&/^(|text|search|number|email|url|tel|password)$/.test(el.type)));
+document.addEventListener('paste',e=>{if(typing(e.target))return;   // 刚拖过滑块时焦点在滑块上，照样能粘贴
+  const t=e.clipboardData&&e.clipboardData.getData('text');if(!t||!/"lines"\s*:|"keep"\s*:/.test(t))return;e.preventDefault();applyText(t)});
+$('bCmd').onclick=async()=>{
+  const C=S.clips,f=[];S.blocks.forEach((b,i)=>{const k=b.clip,a=b.cs-C[k].start,z=b.ce-C[k].start,d=z-a;
+    f.push(`[${k}:v]trim=start=${a.toFixed(3)}:end=${z.toFixed(3)},setpts=PTS-STARTPTS[v${i}];[${k}:a]atrim=start=${a.toFixed(3)}:end=${z.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=${FADE},afade=t=out:st=${(d-FADE).toFixed(3)}:d=${FADE}[a${i}];`)});
+  const fc=f.join('')+S.blocks.map((_,i)=>`[v${i}][a${i}]`).join('')+`concat=n=${S.blocks.length}:v=1:a=1[v][a]`;
+  const q=s=>"'"+s.replace(/'/g,"'\\''")+"'";
+  const ins=C.map(c=>'-i '+q(c.name)).join(' ');
+  const cmd=`ffmpeg ${ins} -filter_complex ${q(fc)} -map '[v]' -map '[a]' -c:v h264_videotoolbox -b:v 12M -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart ${q(base()+'_剪辑.mp4')}`;
+  try{await navigator.clipboard.writeText(cmd);msg('已复制。在终端 cd 到视频所在文件夹，粘贴回车即可（用 M 芯片硬件编码）。')}catch(e){msg('复制被浏览器拦了，请换个浏览器再试。',true)}};
+
+/* ---------- 设置 ---------- */
+const CT=[['cSim','cover','oSim',x=>Math.round(x*100)+'%'],['cLook','win','oLook',x=>x+' 秒'],['cHead','head','oHead',x=>(+x).toFixed(2)+' 秒'],['cTail','tail','oTail',x=>(+x).toFixed(2)+' 秒'],['cDb','db','oDb',x=>cfg.db==null?`自动（${DB()} dB）`:x+' dB'+(S.autoDb!=null&&+x>S.autoDb+10?`（比自动的 ${S.autoDb} dB 高很多，小声的字会被当成静音；点「恢复默认」）`:'')],['cPause','pause','oPause',x=>+x>0?(+x).toFixed(1)+' 秒':'不处理']];
+function syncCtl(){for(const[i,k,o,f]of CT){const v=k==='db'?DB():cfg[k];$(i).value=v;$(o).textContent=f(v)}$('cPy').checked=cfg.py}
+function saveCfg(){try{localStorage.setItem('autocut-cfg',JSON.stringify(cfg))}catch(e){}}
+for(const[i,k,o,f]of CT)$(i).addEventListener('input',()=>{cfg[k]=+$(i).value;$(o).textContent=f(cfg[k]);saveCfg();S.out=null;$('bSave').hidden=true;recompute()});
+$('cPy').onchange=()=>{cfg.py=$('cPy').checked;saveCfg();recompute()};
+$('cReset').onclick=()=>{cfg={...DEF};saveCfg();syncCtl();recompute()};
+syncCtl();
+
+/* ---------- 拖放 ---------- */
+const dr=$('drop');
+for(const ev of['dragenter','dragover'])document.addEventListener(ev,e=>{e.preventDefault();dr.classList.add('over')});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)dr.classList.remove('over')});
+document.addEventListener('drop',e=>{e.preventDefault();dr.classList.remove('over');if(e.dataTransfer.files.length){takeFiles(e.dataTransfer.files);return}
+  const t=e.dataTransfer.getData('text/plain');if(t&&/"lines"\s*:|"keep"\s*:/.test(t)){if(applyText(t)&&jd.open)jd.close()}});   // 从 AI 聊天窗口直接拖选中的文字进来
+$('pick').onchange=()=>{takeFiles($('pick').files);$('pick').value=''};
+async function loadSample(){msg('正在载入示例…');$('clear').click();const[vb,s]=await Promise.all([fetch('sample.mp4').then(r=>r.blob()),fetch('sample.srt').then(r=>r.text())]);
+  await takeFiles([new File([vb],'示例口播.mp4',{type:'video/mp4'}),new File([s],'示例口播.srt')]);
+  if(S.segs.length)msg('示例：17 秒测试画面，用蜂鸣声代替人声。第 1 句重说、"呃说错了"和半句残句会被剪掉。')}
+$('sampleBtn').addEventListener('click',e=>{e.preventDefault();loadSample().catch(()=>msg('示例要用「启动网页版.command」打开才能载入。',true))});
+$('sampleBtn').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();loadSample().catch(()=>{})}});
+S.loadSample=loadSample;S.exportVideo=exportVideo;S.newSrt=newSrt;S.report=report;S.takeFiles=takeFiles;
+}
+</script>
+</body>
+</html>
