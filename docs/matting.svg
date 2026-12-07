@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<title id="t">人物抠像：成片变成背景透明的视频</title>
+<desc id="d">剪好的成片经过本机逐帧抠像，得到只剩人物、背景透明的视频，可以在剪辑软件里叠到动画或图表前面。</desc>
+<rect width="1000" height="400" rx="14" fill="#0e0e0e"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9c9c9c"/></marker><marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f4f4f4"/></marker><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#3a0a14"/><rect width="3.2" height="8" fill="#e4002b" opacity=".55"/></pattern><pattern id="chk" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#2b2b2b"/><rect width="8" height="8" fill="#444"/><rect x="8" y="8" width="8" height="8" fill="#444"/></pattern></defs>
+<text x="40.0" y="46.0" font-size="21" fill="#f4f4f4" text-anchor="start" font-weight="700" >人物抠像：把成片里的人抠出来</text>
+<text x="40.0" y="70.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400" >抠的是剪辑后的成片（多段会先合成一条）；不放字幕时则直接抠整条原片</text>
+<clipPath id="f0"><rect x="96" y="98" width="150" height="206" rx="10"/></clipPath>
+<g clip-path="url(#f0)">
+<rect x="96" y="98" width="150" height="250" fill="#3c4a59"/><rect x="110" y="124" width="52" height="38" rx="3" fill="#56687c"/><rect x="188" y="116" width="44" height="6" fill="#2b3642"/><rect x="192" y="100" width="8" height="16" fill="#c98b5a"/><rect x="204" y="104" width="8" height="12" fill="#7fa37a"/><rect x="216" y="102" width="8" height="14" fill="#b8b08a"/><rect x="96" y="268" width="150" height="60" fill="#2f3a46"/>
+<g transform="translate(171.0 140) scale(1.0)"><path d="M-62 190 C-62 120,-36 100,0 100 C36 100,62 120,62 190z" fill="#d9d9d9"/><path d="M-13 78h26v30c0 9-26 9-26 0z" fill="#e6b895"/><ellipse cx="0" cy="50" rx="30" ry="36" fill="#f0c8a4"/><path d="M-32 48C-36 8,-10 4,2 6C28 6,36 26,31 50C26 34,16 26,-4 27C-18 28,-26 34,-32 48z" fill="#1d1d1d"/></g>
+</g>
+<rect x="96" y="98" width="150" height="206" rx="10" fill="none" stroke="#4a4a4a"/>
+<text x="171.0" y="330.0" font-size="14.5" fill="#f4f4f4" text-anchor="middle" font-weight="700" >剪好的成片</text>
+<text x="171.0" y="350.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" >xxx_剪辑.mp4</text>
+<clipPath id="f1"><rect x="425" y="98" width="150" height="206" rx="10"/></clipPath>
+<g clip-path="url(#f1)">
+<rect x="425" y="98" width="150" height="250" fill="url(#chk)"/>
+<g transform="translate(500.0 140) scale(1.0)"><path d="M-62 190 C-62 120,-36 100,0 100 C36 100,62 120,62 190z" fill="#d9d9d9"/><path d="M-13 78h26v30c0 9-26 9-26 0z" fill="#e6b895"/><ellipse cx="0" cy="50" rx="30" ry="36" fill="#f0c8a4"/><path d="M-32 48C-36 8,-10 4,2 6C28 6,36 26,31 50C26 34,16 26,-4 27C-18 28,-26 34,-32 48z" fill="#1d1d1d"/></g>
+</g>
+<rect x="425" y="98" width="150" height="206" rx="10" fill="none" stroke="#4a4a4a"/>
+<text x="500.0" y="330.0" font-size="14.5" fill="#f4f4f4" text-anchor="middle" font-weight="700" >透明视频</text>
+<text x="500.0" y="350.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" >xxx_剪辑_透明.mov · 带声音</text>
+<clipPath id="f2"><rect x="754" y="98" width="150" height="206" rx="10"/></clipPath>
+<g clip-path="url(#f2)">
+<rect x="754" y="98" width="150" height="250" fill="#141c3a"/><rect x="768" y="208" width="18" height="40" rx="2" fill="#e4002b" opacity="0.45"/><rect x="794" y="182" width="18" height="66" rx="2" fill="#e4002b" opacity="0.57"/><rect x="820" y="194" width="18" height="54" rx="2" fill="#e4002b" opacity="0.69"/><rect x="846" y="152" width="18" height="96" rx="2" fill="#e4002b" opacity="0.81"/><rect x="872" y="124" width="18" height="124" rx="2" fill="#e4002b" opacity="0.93"/><path d="M770 202L802 178L830 190L858 148L888 120" fill="none" stroke="#f4f4f4" stroke-width="2"/><circle cx="888" cy="120" r="4" fill="#f4f4f4"/>
+<g transform="translate(829.0 140) scale(1.0)"><path d="M-62 190 C-62 120,-36 100,0 100 C36 100,62 120,62 190z" fill="#d9d9d9"/><path d="M-13 78h26v30c0 9-26 9-26 0z" fill="#e6b895"/><ellipse cx="0" cy="50" rx="30" ry="36" fill="#f0c8a4"/><path d="M-32 48C-36 8,-10 4,2 6C28 6,36 26,31 50C26 34,16 26,-4 27C-18 28,-26 34,-32 48z" fill="#1d1d1d"/></g>
+</g>
+<rect x="754" y="98" width="150" height="206" rx="10" fill="none" stroke="#4a4a4a"/>
+<text x="829.0" y="330.0" font-size="14.5" fill="#f4f4f4" text-anchor="middle" font-weight="700" >叠到任意背景上</text>
+<text x="829.0" y="350.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" >动画、图表、别的画面</text>
+<line x1="264" y1="201.0" x2="407" y2="201.0" stroke="#f4f4f4" stroke-width="1.6" marker-end="url(#arw)"/>
+<text x="335.5" y="187.0" font-size="13.5" fill="#f4f4f4" text-anchor="middle" font-weight="700" >本机逐帧抠像</text>
+<text x="335.5" y="223.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" >RVM 模型 · 显卡运行</text>
+<line x1="593" y1="201.0" x2="736" y2="201.0" stroke="#f4f4f4" stroke-width="1.6" marker-end="url(#arw)"/>
+<text x="664.5" y="187.0" font-size="13.5" fill="#f4f4f4" text-anchor="middle" font-weight="700" >拖进时间线</text>
+<text x="664.5" y="223.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" >剪映 / PR / 达芬奇 / Final Cut</text>
+<text x="40.0" y="384.0" font-size="12.5" fill="#9c9c9c" text-anchor="start" font-weight="400" >人物内部保留原画面的颜色，只在边缘去掉背景透过来的杂色。棋盘格表示透明。</text>
+</svg>
