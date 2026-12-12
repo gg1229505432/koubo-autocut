@@ -51,13 +51,43 @@ def port_busy(port):
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def is_ours(url):
-    """端口上是不是已经开着的口播自动剪辑。"""
+def export_api(url):
+    """用无素材的清单检查真实导出接口，不读写草稿或发送视频。"""
+    import json
+    import urllib.error
+    req = urllib.request.Request(url + "api/jianying/prepare", data=b'{"format":"koubo-jianying/2","name":"probe","media":[]}',
+        headers={"Origin": url.rstrip("/"), "Content-Type": "application/json", "X-Koubo-Draft": "1"})
+    # 回环流量不经过系统代理，也不跟随重定向。
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
     try:
-        with urllib.request.urlopen(url + "api/asr", timeout=2) as r:
-            return b'"ok"' in r.read(200)
-    except Exception:
-        return False
+        with client.open(req, timeout=2):
+            return "unknown"
+    except urllib.error.HTTPError as err:
+        with err:
+            try:
+                data = json.loads(err.read(4096))
+            except (TypeError, ValueError):
+                return "unknown"
+            if not isinstance(data, dict):
+                return "unknown"
+            if err.code == 400 and data.get("error") == "缺少原视频或视频数量过多。":
+                return "ready"
+            if err.code == 409 and "草稿" in str(data.get("error")):
+                return "busy"
+            if err.code == 404 and data.get("error") == "没有这个接口":
+                return "legacy"
+    except OSError:
+        pass
+    return "unknown"
+
+
+def available_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def find_chrome():
@@ -101,13 +131,23 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else config_port()
     url = f"http://127.0.0.1:{port}/"
     ensure_libs()
+    reopen = os.environ.get("AUTOCUT_NO_BROWSER") != "1"
     if port_busy(port):
-        if is_ours(url):
-            print(f"本地服务已在运行，直接打开：{url}")
-            open_browser(url)
+        state = export_api(url)
+        if state in ("ready", "busy"):
+            print(f"剪映导出接口已验证 {url}", flush=True)
+            if reopen:
+                open_browser(url)
+            else:
+                print("请回原标签页点「生成草稿」，不用刷新。")
             return 0
-        print(f"{port} 端口被别的程序占用了。请用文本编辑器打开 config.json，把里面的 port 改成别的数字（比如 {port + 134}）再启动")
-        return 1
+        if not reopen:
+            print(f"{port} 上的服务未通过剪映接口检查。请保留网页，关闭旧的口播服务终端后再运行本脚本。")
+            return 1
+        # 不结束占用原端口的程序，避免打断用户的其他任务。
+        print(f"{port} 上的服务未通过剪映接口检查。将单独启动新版，旧标签页的剪辑不会自动转移。")
+        port = available_port()
+        url = f"http://127.0.0.1:{port}/"
     # 把自己的进程号告诉服务：启动器不在了（窗口被关、被强行结束），服务自己清理并退出
     srv = subprocess.Popen([sys.executable, os.path.join(HERE, "server.py"), str(port)],
                            env=dict(os.environ, AUTOCUT_PARENT=str(os.getpid())))
@@ -117,16 +157,28 @@ def main():
             srv.terminate()
         sys.exit(0)
     plat.on_stop(stop)
-    for _ in range(50):                      # 等服务起来再开浏览器
+    for _ in range(100):
         if srv.poll() is not None:
-            print("本地服务没能启动，错误信息见上。")
+            print("本地服务启动失败，请检查上方提示。")
             return 1
         if port_busy(port):
-            break
+            if export_api(url) in ("ready", "busy") and srv.poll() is None:
+                break
+            print(f"本机服务已启动，但剪映导出接口检查失败 {url}")
+            srv.terminate()
+            srv.wait()
+            return 1
         time.sleep(0.1)
-    if os.environ.get("AUTOCUT_NO_BROWSER") != "1":
+    else:
+        print("本地服务启动超时。")
+        srv.terminate()
+        srv.wait()
+        return 1
+    print(f"剪映导出接口已验证 {url}", flush=True)
+    if reopen:
         open_browser(url)
-    print(f"口播自动剪辑已打开：{url}")
+    else:
+        print("请保留这个终端。回原网页点「生成草稿」，不用刷新。", flush=True)
     print("用完关掉这个窗口即可（或按 Ctrl+C）。", flush=True)
     try:
         return srv.wait()

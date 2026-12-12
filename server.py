@@ -262,6 +262,9 @@ class H(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if not self._origin_ok():
             return self._json(403, {"error": "只接受本机网页的请求"})
+        if u.path in ("/api/jianying/prepare", "/api/jianying/write"):
+            import jianying_draft
+            return jianying_draft.handle(self, u.path, PORT)
         if u.path == "/api/cancel":
             stop_current()
             return self._json(200, {"ok": True})

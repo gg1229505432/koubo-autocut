@@ -186,8 +186,10 @@ header p{margin:0;color:var(--mute);max-width:68ch}
 @media(max-width:760px){.ws{grid-template-columns:minmax(0,1fr)}.stage{max-height:62vh;max-width:380px;margin:0 auto}}
 </style>
 <main class="band" style="padding-top:0"><div class="wrap ws">
-  <section>
+  <section id="monitor">
+    <div id="monitorFrame">
     <div class="stage" id="stage">
+      <div id="asrBadge" hidden><span id="asrTask" role="status"></span><span id="asrClock" aria-hidden="true"></span></div>
       <video id="vid" playsinline hidden></video>
       <label class="drop" id="drop" for="pick">
         <b>把口播视频拖进来（可多段）</b>
@@ -196,6 +198,11 @@ header p{margin:0;color:var(--mute);max-width:68ch}
         <span class="btn" id="sampleBtn" role="button" tabindex="0" style="display:inline-flex;align-items:center">用示例试试</span>
       </label>
       <input type="file" id="pick" multiple accept="video/*,.srt,.json,.mp4,.mov,.m4v,.mkv,.webm" hidden>
+    </div>
+    <div id="monitorBar" hidden>
+      <span class="num" id="monitorTime">0:00.0</span>
+      <button class="btn pri" type="button" id="monitorPlay">▶ 预览成片</button>
+    </div>
     </div>
     <div id="clips" hidden>
       <ol class="cl" id="clipList"></ol>
@@ -246,6 +253,7 @@ header p{margin:0;color:var(--mute);max-width:68ch}
   .tog{display:flex;gap:8px;align-items:center;font-size:14px;min-height:32px}
   .tog input{width:18px;height:18px;accent-color:var(--red)}
   </style>
+  <div id="editColumn">
   <section id="panel">
     <div class="stats">
       <div class="stat"><div class="k">原片</div><div class="v num" id="sOrig">—</div><div class="s" id="sOrigS">&nbsp;</div></div>
@@ -285,6 +293,38 @@ header p{margin:0;color:var(--mute);max-width:68ch}
       <button class="btn red" id="asrStop" hidden>■ 停止识别</button>
       <button class="btn red" id="mStop" hidden>■ 停止抠像</button>
       <button class="btn pri" id="bPrev" disabled>▶ 预览成片</button>
+      <button type="button" class="btn pri" id="bDraft" disabled>导出剪映草稿</button>
+      <dialog id="draftBox" aria-labelledby="draftTitle">
+        <h3 id="draftTitle">导出剪映草稿</h3>
+        <div id="draftStats"></div>
+        <div id="draftOptions">
+          <label for="draftName">草稿名称</label>
+          <input type="text" id="draftName" maxlength="60" autocomplete="off">
+          <label for="draftWhere">保存位置</label>
+          <select id="draftWhere">
+            <option value="default">剪映默认草稿库</option>
+            <option value="custom">选择其他剪映草稿库…</option>
+            <option value="folder">独立文件夹（不加入剪映首页）…</option>
+          </select>
+          <div id="draftMarks">
+            <label for="draftMarkToggle"><input id="draftMarkToggle" type="checkbox" checked><span id="draftMarkLabel">红标提示已删内容</span></label>
+            <details id="draftMarksPreview">
+              <summary>查看删掉的原话和原因</summary>
+              <ol id="draftMarkList"></ol>
+            </details>
+            <small>同一切点合并标记，纯静音不标。完整记录保存在草稿内的「废片标记.txt」。</small>
+          </div>
+          <p id="draftHint"></p>
+          <p id="draftMedia"></p>
+        </div>
+        <progress id="draftProgress" max="100" hidden></progress>
+        <div id="draftState" role="status" aria-live="polite"></div>
+        <div id="draftActions">
+          <button class="btn" type="button" id="draftClose">取消</button>
+          <button class="btn" type="button" id="draftSrt" hidden>下载同步字幕</button>
+          <button class="btn pri" type="button" id="draftGo">生成草稿</button>
+        </div>
+      </dialog>
       <button class="btn red" id="bExp" disabled>导出视频</button>
       <button class="btn" id="bSave" hidden>保存 MP4</button>
       <button class="btn" id="bMatte" hidden disabled>导出透明视频（抠人像）</button>
@@ -327,7 +367,6 @@ header p{margin:0;color:var(--mute);max-width:68ch}
       <p style="margin:12px 0 0;font-size:13px;color:var(--mute)">点「导出透明视频（抠人像）」：先按现在的剪辑导出成片，再在本机把人物抠出来，背景全透明，声音照常带着。抠的是<b>剪完之后</b>的成片，多段视频会合成一条。<b>没放字幕时</b>默认抠整条原片，开启「只剪静音」后按成片抠像。比较慢（1080p 大约每秒 10–17 帧），第一次用要下载一个 103 MB 的模型。</p>
     </details>
   </section>
-</div></main>
 
 <style>
 .edl h2{font-size:clamp(22px,2.6vw,30px);margin:0 0 4px;font-weight:800}
@@ -444,12 +483,88 @@ button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visi
 @media(max-width:600px){.studio-heading h1{font-size:clamp(20px,5vw,30px)}.studio-heading{gap:10px}
   .stat .v{font-size:clamp(21px,6vw,29px)}.stats{gap:7px}.acts{gap:8px}.acts .btn{padding:0 12px}}
 </style>
-<section class="band edl" style="padding-top:0"><div class="wrap">
+<style id="draft-styles">
+/* 识别中只让标记和浅色底闪烁，计时文字始终清晰。 */
+#msg.asr-running,#asrBadge{
+  color:var(--text);background:var(--wash);border:1px solid var(--dash);
+  border-radius:10px;position:relative;isolation:isolate;
+  padding:10px 12px 10px 35px;font-weight:600;line-height:1.55;
+}
+#msg.asr-running{margin-top:12px;font-size:15px}
+#asrBadge{
+  position:absolute;z-index:3;top:12px;left:12px;max-width:calc(100% - 24px);
+  padding:6px 12px 6px 32px;border-radius:20px;box-shadow:0 3px 14px #09091d35;
+  pointer-events:none;font-size:13px;font-variant-numeric:tabular-nums;
+}
+#msg.asr-running::before,#asrBadge::before{
+  content:"";position:absolute;left:13px;top:50%;margin-top:-5px;
+  width:10px;height:10px;border-radius:50%;background:var(--accent);
+  animation:asr-beacon 1.6s ease-in-out infinite;
+}
+#msg.asr-running::after,#asrBadge::after{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  background:var(--accent);animation:asr-wash 1.6s ease-in-out infinite;
+}
+@keyframes asr-beacon{
+  0%,100%{opacity:1;box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 20%,transparent)}
+  50%{opacity:.34;box-shadow:0 0 0 0 transparent}
+}
+@keyframes asr-wash{0%,100%{opacity:.13}50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+  #msg.asr-running::before,#msg.asr-running::after,#asrBadge::before,#asrBadge::after{animation:none}
+  #msg.asr-running::after,#asrBadge::after{opacity:.07}
+}
+
+/* 整个编辑区共用同一个播放器，滚到逐字稿底部仍留在视口中。 */
+#monitor.ready{position:sticky;top:14px;align-self:start;z-index:5}
+#monitor.ready .stage{max-height:clamp(150px,calc(100dvh - 252px),68dvh)}
+#monitor.ready #clips{max-height:158px;overflow-y:auto;scrollbar-width:thin}
+#monitorBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:0 0 14px 14px;background:var(--surface);border:1px solid var(--line-ui);border-top:0}
+#monitor.ready .stage{border-radius:14px 14px 0 0}
+#monitorBar .num{font-size:13px;color:var(--detail)}
+#monitorBar .btn{padding:0 12px;min-height:34px;font-size:13px}
+#editColumn .edl{margin-top:20px}
+#editColumn .edl>.wrap{margin:0}
+#draftBox{width:min(490px,92vw);max-height:90dvh;overflow:auto;color:var(--text);border:1px solid var(--edge);background:var(--surface);border-radius:18px;padding:clamp(16px,3vw,26px);box-shadow:var(--shade)}
+#draftBox::backdrop{background:#09091d88;backdrop-filter:blur(3px)}
+#draftBox h3{font-size:21px;margin:0 0 12px}
+#draftBox label{display:block;font-weight:600;font-size:14px;margin:14px 0 5px}
+#draftBox input,#draftBox select{box-sizing:border-box;width:100%;font:inherit;font-size:15px;background:var(--input);color:var(--text);padding:10px;border:1px solid var(--edge);border-radius:8px}
+#draftMarks{margin-top:14px;padding:10px 12px;background:var(--inset);border-radius:10px}
+#draftMarks label{margin:0;display:flex;align-items:center;gap:8px;cursor:pointer}
+#draftMarks #draftMarkToggle{margin:0;width:17px;height:17px;accent-color:var(--accent);flex-shrink:0}
+#draftMarkLabel::before{content:"";display:inline-block;background:#ff3b30;width:9px;height:12px;clip-path:polygon(0 0,100% 0,100% 100%,50% 73%,0 100%);margin-right:6px}
+#draftMarks:has(input:not(:checked)) #draftMarkLabel::before{background:var(--mute)}
+#draftMarks small{color:var(--mute);font-size:12px;margin-top:5px;display:block}
+#draftMarks:has(input:not(:checked)) small{display:none}
+#draftMarks summary{cursor:pointer;color:var(--accent);font-size:13px;padding-top:7px}
+#draftMarkList{padding:0;margin:5px 0;list-style:none;max-height:24vh;overflow-y:auto;overflow-wrap:anywhere;font-size:13px}
+#draftMarkList li{padding:7px 0;border-top:1px solid var(--line-ui)}
+#draftMarkList b{color:var(--danger);font-variant-numeric:tabular-nums}
+#draftStats{background:var(--wash);color:var(--accent);padding:10px 12px;font-size:14px;border-radius:9px;font-variant-numeric:tabular-nums}
+#draftBox p{font-size:14px;color:var(--detail);margin:10px 0}
+#draftState{overflow-wrap:anywhere;white-space:pre-line;font-size:14px}
+#draftState.err{color:var(--danger)}
+#draftActions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+#draftProgress{width:100%;height:8px;accent-color:var(--accent)}
+@media(min-width:761px) and (max-width:1020px){.ws{grid-template-columns:minmax(240px,31%) minmax(0,1fr)}}
+@media(min-width:761px) and (max-height:500px){#monitor.ready #clips{max-height:20dvh}#monitor.ready .stage{max-height:50dvh}}
+@media(max-width:760px){
+  .ws{display:block}#monitor{display:contents}#editColumn{margin-top:14px}
+  #monitor.ready #monitorFrame{position:sticky;top:0;z-index:8;background:var(--bg);padding:4px 0}
+  #monitor.ready .stage{height:29vh;height:29svh;max-height:240px;max-width:none;aspect-ratio:auto}
+  #monitor.ready #monitorBar{padding:4px 10px}
+  #monitor.ready #clips{max-height:none}
+  html:has(#monitor.ready){scroll-padding-top:calc(min(29svh,240px) + 60px)}
+}
+</style>
+<section class="edl"><div class="wrap">
   <h2>逐字剪辑稿</h2>
   <p class="sub">整篇文字按字平铺：<s class="dx">红色划掉</s>的字会被剪掉。<b>用鼠标选中任意几个字</b>，点「删除 / 保留」；点一个字把播放头挪过去（不会自动播放）；鼠标停在划掉的字上能看到为什么删。⌘Z / Ctrl+Z 撤销。</p>
   <div class="ftb" id="ftb" hidden><span id="fInfo"></span><button class="btn" data-a="hear">▶ 听原声</button><button class="btn pri" data-a="keep">保留</button><button class="btn red" data-a="del">删除</button><button class="btn" data-a="auto">恢复自动</button></div>
   <div id="list"><div class="empty">放入视频和字幕后，这里会把所有文字平铺出来，每个字是留是剪一目了然。</div></div>
 </div></section>
+</div></div></main>
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="lib/pinyin-pro.js"></script>
@@ -829,7 +944,8 @@ function toPieces(g,X){const by=new Map(),out=[];for(const x of X){if(!by.has(x.
     const ch=[...s.text],idx=[];ch.forEach((c,k)=>{if(isAN(c))idx.push(k)});
     runs.forEach(([keep,xs_],j)=>{const en=j+1===runs.length?bd[j+1]:bd[j+1][0],st=Math.min(j===0?bd[0]:bd[j][1],en),k0=xs_[0].k,k1=xs_[xs_.length-1].k;
       const a=k0===0?0:idx[k0],b=k1===idx.length-1?ch.length:idx[k1+1],why=(xs_.find(x=>x.why)||{}).why||'';
-      out.push({...s,start:st,end:Math.max(en,st+0.01),text:ch.slice(a,b).join('').trim(),keep,why:keep?'':why,ct:xs_.map(x=>[x.t0,x.t1])})})});
+      const cutReason=keep?'':[...new Set(xs_.map(x=>x.why).filter(Boolean))].join(' / ');
+      out.push({...s,cutReason,start:st,end:Math.max(en,st+0.01),text:ch.slice(a,b).join('').trim(),keep,why:keep?'':why,ct:xs_.map(x=>[x.t0,x.t1])})})});
   return out}
 function plan(){
   S.tl=S.srts.some(s=>s.json)?'':fixTimeline(S.segs);   // JSON 里的时间本来就是视频时间（上次识别出来的），不用再整体换算
@@ -898,9 +1014,12 @@ function render(){
     for(const s of g)h+=`<div class="seg${s.keep?'':' del'}" style="left:${P(s.start)};width:${P(Math.max(s.end-s.start,D*0.002))}"></div>`;
     for(const [a,z] of S.quietCuts)h+='<div class="quiet-cut" style="left:'+P(a)+';width:'+P(z-a)+'"></div>';
     tl.insertAdjacentHTML('afterbegin',h)}
-  for(const id of['bPrev','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
+  for(const id of['bPrev','bDraft','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
   if(onlyAudio())for(const id of ['bSub','bAi','bJsonOut'])$(id).disabled=true;
   $('bJsonIn').disabled=!S.clips.length||S.busy||S.asrBusy;   // 放好视频就能导入已经剪好的 JSON，不用先有字幕
+  $('monitor').classList.toggle('ready',!!ready);
+  $('monitorBar').hidden=!ready;
+  $('monitorPlay').disabled=$('bPrev').disabled;
   if(!MB||!window.VideoEncoder)$('bExp').disabled=true;
   $('bMatte').hidden=$('mset').hidden=!S.matte;$('mStop').hidden=!S.mBusy;$('bMSave').hidden=!(S.mj&&S.mj.key===mKey())||S.busy;
   // 无字幕且未启用只剪静音时，导出原片抠像
@@ -950,16 +1069,35 @@ async function transcribeAll(mode='asr'){
   stopPreview();S.asrBusy=true;if(!AL){S.srts=[];dirty()}updateDrop();recompute();
   const t0=Date.now();let i=0;S.asrAbort=new AbortController();
   const what=AL?'正在用本机识别校准下刀点（找每个字的准确时间）':'正在本机识别字幕';
-  const timer=setInterval(()=>msg(`${what}${C.length>1?`（${i+1}/${C.length}）`:''}… 已用 ${Math.round((Date.now()-t0)/1000)} 秒（一般是视频时长的 1/10 左右）`),500);
+  const badge=$('asrBadge');
+  const refreshStatus=()=>{
+    if(!S.asrBusy||S.asrStopped)return;
+    const seconds=Math.floor((Date.now()-t0)/1000);
+    const part=C.length>1?'（'+(i+1)+'/'+C.length+'）':'';
+    const line=what+part+'… 已用 '+seconds+' 秒（一般是视频时长的 1/10 左右）';
+    if($('msg').textContent!==line){
+      $('msg').className='msg asr-running';
+      $('msg').textContent=line;
+      $('asrClock').textContent=part+' · '+seconds+' 秒';
+    }
+  };
+  $('asrTask').textContent=AL?'正在校准下刀点':'正在识别字幕';
+  badge.hidden=false;
+  refreshStatus();
+  const timer=setInterval(refreshStatus,500);
+  const finishStatus=()=>{
+    clearInterval(timer);S.asrBusy=false;badge.hidden=true;
+    $('msg').className='msg';
+  };
   try{for(;i<C.length;i++){const c=C[i];
       const r=await fetch('/api/transcribe?name='+encodeURIComponent(c.name),{method:'POST',body:c.file,signal:S.asrAbort.signal});
       const j=await r.json().catch(()=>({error:'服务没有响应'}));if(!r.ok||j.error)throw new Error(j.error||r.statusText);
       c.words=j.words||[];if(!AL)S.srts.push({name:stem(c.name)+'.srt',segs:parseSrt(j.srt),raw:j.srt})}
-    clearInterval(timer);S.asrBusy=false;updateDrop();recompute();
+    finishStatus();updateDrop();recompute();
     const sec=Math.round((Date.now()-t0)/1000),nd=S.segs.filter(x=>!x.keep).length;
     msg(AL?`校准完成（${sec} 秒）：${S.tl?S.tl+'。':''}${S.nAligned||0} 句对上了逐字时间，下刀点贴着真实的声音。判重删掉 ${nd} 处。${S.jsonNote?S.jsonNote+'。':''}${dbWarn()}先点"预览成片"听听。`
       :`识别完成，用时 ${sec} 秒。判重删掉 ${nd} 处，先点"预览成片"看看。识别错字不影响剪辑；"下载字幕 + 报告"里有原片字幕可以导进剪映改。`)}
-  catch(e){clearInterval(timer);S.asrBusy=false;
+  catch(e){finishStatus();
     if(S.asrStopped||e.name==='AbortError'){if(!AL)S.srts=[];updateDrop();recompute();
       msg(AL?(S.srts.some(s=>s.json)?'已停止校准。现在每个字的位置是按 JSON 里的时间估的，一句话只留后半句这种地方可能剪错（把要留的字跳过）。点视频列表下面的「校准下刀点」重新校准。':'已停止校准。下刀点改按字幕时间和音量估算，可能没那么准。'):'已停止识别。想重新识别，点视频列表下面的「本机重新识别字幕」；也可以拖入剪映导出的 SRT。')}
     else{updateDrop();recompute();msg((AL?'校准下刀点失败：':'本机识别失败：')+e.message+(AL?'。下刀点改按字幕时间和音量估算。':'。也可以用剪映识别后导出 SRT 拖进来。'),true)}}
@@ -1013,14 +1151,18 @@ function seekTo(T){const idle=seekWant==null;seekWant=T;
 /* 成片里从 T 开始该播哪：在保留段里就原地播；落在剪掉的部分就跳到下一段开头；已经过了最后一段返回 null */
 function keptAt(T){const b=S.blocks.find(b=>T<b.ce-0.05);return!b?null:T>=b.cs-0.03?T:b.cs}
 /* 预览是一种模式：开着时播放会自动跳过剪掉的部分。暂停不退出模式，再点从暂停处接着播 */
-function prevLabel(){const t=!S.preview?'▶ 预览成片':v.paused&&!switching&&!drag?'▶ 继续预览':'⏸ 暂停预览';if($('bPrev').textContent!==t)$('bPrev').textContent=t}
+function prevLabel(){const t=!S.preview?'▶ 预览成片':v.paused&&!switching&&!drag?'▶ 继续预览':'⏸ 暂停预览';if($('bPrev').textContent!==t)$('bPrev').textContent=t;
+  if($('monitorPlay').textContent!==t)$('monitorPlay').textContent=t}
+$('monitorPlay').onclick=()=>$('bPrev').click();
 function stopPreview(){S.preview=false;prevLabel()}
 function skipCut(){const T=gNow();
   if(S.preview&&!switching&&!drag&&!v.seeking&&!v.paused){const B=S.blocks;
     if(!B.some(b=>T>=b.cs-0.03&&T<b.ce)){const nx=B.find(b=>b.cs>T+1e-3);if(nx)jump(nx.cs);else{v.pause();stopPreview()}}}}
 let stopAt=null;   // 「听原声」播到选区结尾自动停
 function tick(){const T=gNow();
-  if(S.dur){$('ph').style.left=(T/S.dur*100)+'%';follow(T);markNow(T)}
+  if(S.dur){
+    const clock=mmss(T);if($('monitorTime').textContent!==clock)$('monitorTime').textContent=clock;
+    $('ph').style.left=(T/S.dur*100)+'%';follow(T);markNow(T)}
   if(stopAt!=null&&!v.paused&&T>=stopAt){v.pause();stopAt=null}
   skipCut();prevLabel();requestAnimationFrame(tick)}
 requestAnimationFrame(tick);
@@ -1092,7 +1234,7 @@ function undo(){const h=S.hist.pop();if(!h)return;S.cov=new Map(h.cov);S.covJ=ne
 function hear(){if(!sel)return;stopPreview();const{a,b}=sel;seekGlobal(a,true).then(()=>{stopAt=b})}
 $('eKeep').onclick=()=>applySel('keep');$('eDel').onclick=()=>applySel('del');$('eAuto').onclick=()=>applySel('auto');
 $('eCancel').onclick=()=>{getSelection().removeAllRanges();clearSel()};$('eUndo').onclick=undo;$('eHear').onclick=hear;
-document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]'))return;
+document.addEventListener('keydown',e=>{if($('draftBox').open)return;if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]'))return;
   if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){if(S.hist.length){e.preventDefault();undo()}return}
   if(!sel||!sel.idx)return;
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();applySel('del')}else if(e.key==='Escape'){getSelection().removeAllRanges();clearSel()}});
@@ -1115,7 +1257,10 @@ function textSel(){const s=getSelection(),T=$('txt');if(!T)return;
 document.addEventListener('mouseup',e=>{if(!(e.target.closest&&e.target.closest('#ftb')))setTimeout(textSel)});
 document.addEventListener('keyup',e=>{if(e.shiftKey)textSel()});
 function showFtb(){const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0).getBoundingClientRect(),f=$('ftb');f.hidden=false;
-  const top=r.top+scrollY-f.offsetHeight-8;f.style.top=(top<scrollY+4?r.bottom+scrollY+8:top)+'px';
+  const mobile=innerWidth<=760;
+  const floor=mobile?$('monitorFrame').getBoundingClientRect().bottom:0;
+  f.style.maxWidth=Math.min(560,innerWidth-16,mobile?innerWidth:$('editColumn').clientWidth)+'px';
+  const top=r.top+scrollY-f.offsetHeight-8;f.style.top=(top<scrollY+floor+4?r.bottom+scrollY+8:top)+'px';
   f.style.left=Math.max(scrollX+8,Math.min(r.left+scrollX,scrollX+innerWidth-f.offsetWidth-8))+'px'}
 document.body.appendChild($('ftb'));   // 按整页坐标定位
 $('ftb').addEventListener('mousedown',e=>e.preventDefault());   // 点工具条不丢选区
@@ -1147,7 +1292,7 @@ $('clear').onclick=()=>{stopPreview();for(const c of S.clips)URL.revokeObjectURL
 $('addMore').onclick=()=>$('pick').click();
 $('asrBtn').onclick=()=>{if(S.srts.some(s=>s.json)&&S.clips.some(c=>!c.words)){transcribeAll('align');return}
   if(S.srts.length&&!confirm('用本机识别的字幕替换现在的字幕？你自己的字幕会被换掉（文件本身不受影响）。'))return;transcribeAll()};
-$('asrStop').onclick=()=>{if(!S.asrBusy)return;S.asrStopped=true;S.asrAbort&&S.asrAbort.abort();fetch('/api/cancel',{method:'POST'}).catch(()=>{});msg('正在停止…')};
+$('asrStop').onclick=()=>{if(!S.asrBusy)return;S.asrStopped=true;$('asrBadge').hidden=true;S.asrAbort&&S.asrAbort.abort();fetch('/api/cancel',{method:'POST'}).catch(()=>{});msg('正在停止…')};
 
 /* ---------- 导出视频（WebCodecs 硬件编码） ---------- */
 /* B = 要导出的区间；raw = 不是剪辑成片（没字幕时把几段原片原样合成一条，交给抠像用），结果只返回、不放进 S.out */
@@ -1203,6 +1348,155 @@ async function exportVideo(B=S.blocks,raw=false){let ret=null;
   S.busy=false;render();return ret;
 }
 $('bExp').onclick=()=>{stopPreview();v.pause();exportVideo()};   // 不带参数：按现在的剪辑导出
+
+/* 剪映主轨和成片预览共用同一次剪辑的保留区间。 */
+// 标记定位到成片接缝。跳过单纯停顿、句首留白和已经恢复的字。
+function cutNotes(blocks){
+  const groups=[];
+  let cursor=0,si=0;
+  const deleted=S.segs.filter(s=>s.keep===false&&s.end>s.start).sort((a,b)=>a.start-b.start);
+  for(let n=0;n<=blocks.length;n++){
+    const a=n?S.blocks[n-1].ce:0,z=n<blocks.length?S.blocks[n].cs:S.dur;
+    const items=[];
+    while(si<deleted.length&&deleted[si].start<z-1e-6){
+      const s=deleted[si++],c=S.clips[s.clip];
+      if(!c||s.end<=a+1e-6)continue;
+      const from=Math.round((Math.max(a,s.start,c.start)-c.start)*1e6);
+      const to=Math.round((Math.min(z,s.end,c.start+c.dur)-c.start)*1e6);
+      if(to<=from)continue;
+      const text=s.text.replace(/\s+/g,' ').trim();
+      if(!text)continue;
+      items.push({source:c.name,from,to,text,reason:s.cutReason||s.why||'逐字稿中已删除'});
+    }
+    if(items.length)groups.push({at:cursor,items});
+    if(n<blocks.length)cursor+=blocks[n][2]-blocks[n][1];
+  }
+  return groups;
+}
+function showCutNotes(data){
+  const marks=data.marks,ctrl=$('draftMarkToggle'),preview=$('draftMarksPreview');
+  ctrl.checked=!!marks.length;ctrl.disabled=!marks.length;
+  $('draftMarkLabel').textContent=marks.length?'红标提示已删内容（'+marks.length+' 处）':'没有需要标记的删句';
+  preview.open=false;preview.hidden=!marks.length;
+  $('draftMarkList').innerHTML=marks.map((mark,i)=>{
+    const rows=mark.items.map(row=>'<div>「'+esc(row.text)+'」 · '+esc(row.reason)+'</div>').join('');
+    return '<li><b>#'+String(i+1).padStart(2,'0')+'　'+fmtTs(mark.at/1e6).replace(',','.')+'</b>'+rows+'</li>';
+  }).join('');
+  ctrl.onchange=()=>{preview.hidden=!ctrl.checked;if(!ctrl.checked)preview.open=false};
+}
+
+
+function draftSnapshot(){
+  if(!S.blocks.length)throw Error('当前没有可导出的保留片段。');
+  const refs=new Map(),sources=[],blocks=[];
+  let duration=0;
+  for(const b of S.blocks){
+    const c=S.clips[b.clip];
+    if(!c||!c.file||!c.file.size)throw Error('缺少原视频，请重新导入。');
+    if(!refs.has(b.clip)){
+      refs.set(b.clip,sources.length);
+      sources.push({file:c.file,name:c.name,duration:Math.round(c.dur*1e6)});
+    }
+    const k=refs.get(b.clip),a=Math.max(0,Math.round((b.cs-c.start)*1e6)),z=Math.min(sources[k].duration,Math.round((b.ce-c.start)*1e6));
+    if(!Number.isSafeInteger(a)||!Number.isSafeInteger(z)||z<=a)throw Error('有片段的切点超出原视频，请检查时间线。');
+    blocks.push([k,a,z]);duration+=z-a;
+  }
+  return {sources,blocks,duration,marks:cutNotes(blocks),srt:S.segs.length?newSrt():''};
+}
+async function draftMeta(source){
+  const {file,name,duration}=source;
+  let width,height,fps;
+  if(MB){
+    const input=new MB.Input({formats:MB.ALL_FORMATS,source:new MB.BlobSource(file)});
+    try{
+      const track=await input.getPrimaryVideoTrack();
+      if(!track)throw Error('没有找到视频轨道。');
+      width=await track.getDisplayWidth();height=await track.getDisplayHeight();
+      fps=(await track.computePacketStats(120)).averagePacketRate;
+    }catch(e){console.warn(e)}finally{input.dispose?.()}
+  }
+  if(!width||!height){
+    const vid=document.createElement('video'),url=URL.createObjectURL(file);
+    try{
+      await new Promise((resolve,reject)=>{
+        vid.onloadedmetadata=resolve;vid.onerror=()=>reject(Error('无法读取视频尺寸，请检查 '+name));
+        vid.preload='metadata';vid.src=url;
+      });
+      width=vid.videoWidth;height=vid.videoHeight;
+    }finally{URL.revokeObjectURL(url)}
+  }
+  return {name,size:file.size,duration,width:Math.round(width),height:Math.round(height),fps};
+}
+async function makeDraft(snapshot,name,mode,progress,withMarks=true){
+  const media=[];
+  for(const c of snapshot.sources)media.push(await draftMeta(c));
+  const rate=media[0].fps,fps=Number.isFinite(rate)&&rate>=1&&rate<=240?+rate.toFixed(3):30;
+  const notes=withMarks?snapshot.marks:[];
+  const body=JSON.stringify({format:notes.length?'koubo-jianying/2':'koubo-jianying/1',notes,name,mode,media,blocks:snapshot.blocks,srt:snapshot.srt,fps});
+  const r=await fetch('/api/jianying/prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Koubo-Draft':'1'},body});
+  if(r.status===404)throw Error('当前地址的服务缺少剪映导出接口。请保留此页面，重启同一端口的口播服务后直接重试，不要刷新。');
+  const pre=await r.json();
+  if(notes.length&&pre.error?.includes('清单版本不符'))throw Error('当前服务还不支持红标。先导出剪辑 JSON，再用更新后的启动器打开新版。');
+  if(!r.ok||!pre.token)throw Error(pre.error||'草稿库检查失败。');
+  if(notes.length&&pre.markCount!==notes.length)throw Error('红标数量校验失败，已停止导出。');
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/jianying/write');xhr.responseType='json';
+    xhr.setRequestHeader('X-Koubo-Draft','1');xhr.setRequestHeader('X-Koubo-Token',pre.token);
+    xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.floor(e.loaded/e.total*100))};
+    xhr.onerror=()=>reject(Error('本机连接中断，请检查终端和草稿目录。'));
+    xhr.onload=()=>{const doc=xhr.response;if(xhr.status===200&&doc?.path)resolve(doc);else reject(Error(doc?.error||'无法保存草稿。'))};
+    xhr.send(new Blob(snapshot.sources.map(c=>c.file),{type:'application/octet-stream'}));
+  });
+}
+const draftDialog=$('draftBox');
+let draftData=null,draftBusy=false;
+$('draftWhere').onchange=()=>{
+  const mode=$('draftWhere').value;
+  $('draftHint').textContent=mode==='folder'?'仅生成文件夹，可在剪映运行时使用。':
+    '请先保存并完全退出剪映（Mac 按 ⌘Q）。将备份首页索引并新建草稿。'+(mode==='custom'?' 请选择包含 root_meta_info.json 的目录。':'');
+};
+$('bDraft').onclick=()=>{
+  if(S.busy||S.asrBusy||draftBusy)return;
+  try{draftData=draftSnapshot()}catch(e){msg(e.message,true);return}
+  v.pause();stopPreview();
+  const {blocks,sources,duration,srt}=draftData;
+  showCutNotes(draftData);
+  $('draftName').value=(base().replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/^[.\s]+/,'').slice(0,35)||'口播')+'_粗剪';
+  $('draftStats').textContent=blocks.length+' 个可编辑片段 · '+(blocks.length-1)+' 个切点 · '+mmss(duration/1e6);
+  const bytes=sources.reduce((n,s)=>n+s.file.size,0);
+  $('draftMedia').textContent='本机复制 '+sources.length+' 份完整原片（约 '+(bytes>=1e9?gb(bytes):Math.max(.1,bytes/1048576).toFixed(1)+' MB')+'），可在剪映中拉长或缩短片段。'+(srt?' 另附剪后字幕 SRT。':'');
+  $('draftState').className='';$('draftState').textContent='';
+  $('draftOptions').hidden=$('draftGo').hidden=false;
+  $('draftSrt').hidden=$('draftProgress').hidden=true;$('draftClose').textContent='取消';
+  $('draftWhere').onchange();draftDialog.showModal();
+};
+draftDialog.oncancel=e=>{if(draftBusy)e.preventDefault()};
+draftDialog.onclose=()=>{draftData=null};
+$('draftClose').onclick=()=>{if(!draftBusy)draftDialog.close()};
+$('draftSrt').onclick=()=>save('剪后字幕.srt','\ufeff'+draftData.srt);
+$('draftGo').onclick=async()=>{
+  if(draftBusy||!draftData)return;
+  const name=$('draftName').value.trim(),mode=$('draftWhere').value,state=$('draftState'),bar=$('draftProgress');
+  const lock=on=>{draftBusy=on;for(const id of ['draftGo','draftClose','draftName','draftWhere'])$(id).disabled=on;$('draftMarkToggle').disabled=on||!draftData.marks.length};
+  try{
+    if(!name)throw Error('请填写草稿名。');
+    if(!/^https?:$/.test(location.protocol))throw Error('请从项目的「启动网页版」打开，导出需要本机服务。');
+    lock(true);state.className='';state.textContent=mode==='default'?'正在检查剪映草稿库…':'请在系统窗口中选择文件夹…';
+    bar.hidden=false;bar.removeAttribute('value');
+    const doc=await makeDraft(draftData,name,mode,p=>{
+      bar.value=p;state.textContent=p===100?'正在生成剪映时间轴…':'正在复制原片到本地草稿 · '+p+'%';
+    },$('draftMarkToggle').checked);
+    $('draftOptions').hidden=$('draftGo').hidden=true;$('draftClose').textContent='完成';
+    $('draftSrt').hidden=!doc.subtitles;
+    state.textContent=(doc.published?'重新打开剪映，在首页打开「'+doc.name+'」。':'独立草稿已保存。')+'\n'+doc.path+
+      (doc.markCount?'\n已写入 '+doc.markCount+' 个红标。完整原话和删除原因见「废片标记.txt」。':'')+
+      (doc.subtitles?'\n需要字幕时，在剪映中导入「剪后字幕.srt」。':'');
+    msg('剪映草稿「'+doc.name+'」已保存，共 '+doc.count+' 个可编辑片段。');
+  }catch(e){state.className='err';state.textContent=e.message||String(e)}
+  finally{lock(false);bar.hidden=true}
+};
+
 
 /* ---------- 保存 ---------- */
 let dl=null;
