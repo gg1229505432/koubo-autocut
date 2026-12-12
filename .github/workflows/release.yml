@@ -41,14 +41,15 @@ jobs:
         shell: pwsh
         run: |
           $app = "$env:RUNNER_TEMP\测试 目录\koubo-autocut"
-          & "$app\python\python.exe" "$app\install_extras.py" --ffmpeg --yes
-          if (-not (Test-Path "$app\bin\ffmpeg.exe")) { Write-Error "ffmpeg 没装进 bin"; exit 1 }
+          # 失败原因写成 ::error 注释：不登录也能在运行页面上看到
+          & "$app\python\python.exe" "$app\install_extras.py" --ffmpeg --yes 2>$null | Tee-Object -Variable log
+          if (-not (Test-Path "$app\bin\ffmpeg.exe")) { echo "::error::ffmpeg 没装进 bin：$(($log | Select-Object -Last 25) -join ' | ')"; exit 1 }
           $work = "$env:RUNNER_TEMP\拖进来 的视频"
           New-Item -ItemType Directory $work | Out-Null
           Copy-Item "$app\sample.mp4", "$app\sample.srt" $work
-          $null | & "$app\启动命令行版.bat" "$work\sample.mp4"
+          $null | & "$app\启动命令行版.bat" "$work\sample.mp4" 2>&1 | Tee-Object -Variable log
           Get-ChildItem $work | Select-Object Name, Length
-          if (-not (Test-Path "$work\sample_剪辑.mp4")) { Write-Error "双击脚本没有出成片"; exit 1 }
+          if (-not (Test-Path "$work\sample_剪辑.mp4")) { echo "::error::双击脚本没有出成片：$(($log | Select-Object -Last 25) -join ' | ')"; exit 1 }
 
       - name: 自测：安装本机识别和人物抠像（CPU 版），整条流程跑通
         shell: pwsh

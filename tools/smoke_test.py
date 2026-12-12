@@ -37,6 +37,8 @@ def check(name, ok, detail=""):
     print(("  通过  " if ok else "  失败  ") + name + (f"  {detail}" if detail else ""), flush=True)
     if not ok:
         FAILS.append(name)
+        if os.environ.get("GITHUB_ACTIONS"):     # 不登录也能在运行页面上看到失败原因
+            print("::error::" + f"{name}：{detail}".replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
 
 
 def get(path):

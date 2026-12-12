@@ -33,7 +33,10 @@ plat.setup()
 
 PIP_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
 HF_MIRROR = "https://hf-mirror.com"
-FFMPEG_WIN = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+FFMPEG_WIN = (          # 同一个作者的两个下载点，前一个连不上就换下一个
+    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+    "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+)
 TORCH_CUDA = "https://download.pytorch.org/whl/cu126"
 APPLE_ARM = plat.IS_MAC and platform.machine() == "arm64"
 
@@ -137,9 +140,16 @@ def ffmpeg_windows():
     dst = os.path.join(HERE, "bin")
     os.makedirs(dst, exist_ok=True)
     tmp = os.path.join(tempfile.gettempdir(), f"autocut_ffmpeg_{os.getpid()}_.zip")
-    print(f"  正在下载 ffmpeg（约 90 MB）：{FFMPEG_WIN}")
     try:
-        if subprocess.run(["curl", "-fL", "--connect-timeout", "20", "-o", tmp, FFMPEG_WIN]).returncode != 0:
+        for url in FFMPEG_WIN:
+            print(f"  正在下载 ffmpeg（约 120 MB）：{url}", flush=True)
+            # 网速低于 10 KB/s 持续 30 秒就当连不上，换下一个
+            r = subprocess.run(["curl", "-fL", "--connect-timeout", "20", "--retry", "2", "--speed-limit", "10240",
+                                "--speed-time", "30", "-o", tmp, url])
+            if r.returncode == 0 and zipfile.is_zipfile(tmp):
+                break
+            print(f"  这个地址没下成（curl 返回 {r.returncode}）。", flush=True)
+        else:
             raise RuntimeError("下载失败")
         got = 0
         with zipfile.ZipFile(tmp) as z:
