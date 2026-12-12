@@ -9,8 +9,8 @@
 <style>
 /* VOICE: 工作台，冷静精确，像剪辑师的剪辑单
    IDEA: 一张剪辑决定表（EDL）——时间码、保留/删除、理由
-   PICTURE: 竖屏监看器 + 整条片子的时间线：黑=保留，红=剪掉
-   COLOUR/TYPE: 白底黑字，信号红只给"剪掉"；Archivo 宽体数字 + 思源黑体
+   PICTURE: 竖屏监看器 + 整条片子的时间线：紫=保留，红=剪掉
+   COLOUR/TYPE: 日间与夜间配色，红色用于删除与停止；Archivo 宽体数字 + 思源黑体
    LAYOUT: 左监看器右控制台，下方是逐字剪辑稿；窄屏依次堆叠 */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f0f0f0);--mute:light-dark(#6b6b6b,#a0a0a0);--line:light-dark(#dadada,#2e2e2e);--soft:light-dark(#f4f4f4,#191919);--red:#e4002b;--redsoft:light-dark(#fde6ea,#3a0b15)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -23,6 +23,100 @@ button,input,select{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<script id="studio-theme-init">
+(()=>{
+  const root=document.documentElement;
+  const media=window.matchMedia('(prefers-color-scheme: dark)');
+  const key='studio-theme-v1';
+  const localWeb=location.hostname==='127.0.0.1'||location.hostname==='localhost';
+  const valid=v=>['auto','light','dark'].includes(v);
+  function read(){
+    // 本地 Python 服务每次启动的端口可能不同。只记录主题名。
+    if(localWeb)try{
+      const token=document.cookie.split(/;\s*/).find(x=>x.startsWith(key+'='));
+      if(token&&valid(token.slice(key.length+1)))return token.slice(key.length+1);
+    }catch{}
+    try{const saved=localStorage.getItem(key);if(valid(saved))return saved}catch{}
+    return 'auto';
+  }
+  let preference=read();
+  function render(){
+    const dark=preference==='dark'||(preference==='auto'&&media.matches);
+    root.dataset.theme=dark?'dark':'light';
+    root.style.colorScheme=root.dataset.theme;
+    root.dataset.appearance=preference;
+    document.querySelectorAll('#studio-theme button').forEach(b=>{
+      b.setAttribute('aria-pressed',String(b.dataset.mode===preference));
+    });
+  }
+  render();
+  document.addEventListener('DOMContentLoaded',()=>{
+    document.querySelectorAll('#studio-theme button').forEach(b=>b.addEventListener('click',()=>{
+      preference=b.dataset.mode;
+      render();
+      try{localStorage.setItem(key,preference)}catch{}
+      if(localWeb)try{document.cookie=key+'='+preference+'; Path=/; Max-Age=31536000; SameSite=Strict'}catch{}
+    }));
+    render();
+  },{once:true});
+  if(media.addEventListener)media.addEventListener('change',render);
+  else if(media.addListener)media.addListener(render);
+  function sync(){preference=read();render()}
+  window.addEventListener('storage',e=>{if(e.key===key)sync()});
+  if(localWeb)window.addEventListener('focus',()=>{
+    try{if(document.cookie.split(/;\s*/).some(v=>v.startsWith(key+'=')))sync()}catch{}
+  });
+})();
+</script>
+<style id="studio-colors">
+:root {
+  --studio-bg:#f5f6fa; --surface:#ffffff; --inset:#f8f9fc; --input:#ffffff;
+  --text:#1c1c2b; --detail:#4c5168; --hint:#656b80; --line-ui:#e3e5ec; --edge:#d3d6e2;
+  --accent:#6146dd; --action:#6146dd; --action-hover:#5137c6; --on-action:#ffffff;
+  --wash:#f0edff; --wash-hover:#e9e4ff; --upload:#faf9ff; --dash:#b7aaf2;
+  --positive:#126b55; --positive-bg:#e4f7ef; --positive-line:#a5e6cd;
+  --warning:#805216; --warning-bg:#fffaed; --warning-line:#f5e2b4;
+  --danger:#b63647; --danger-bg:#fce9ee; --danger-line:#f4c4cc; --danger-fill:#b63349;
+  --focus:#765ae6; --shade:0 3px 10px #21264705;
+  /* 日间采用白底、浅灰蓝轨道和深色时间码。 */
+  --monitor:linear-gradient(180deg,#ffffff,#fcfcff); --needle:#c52d4b;
+  --rail-bg:#f1f3fa; --rail-grid:#dce0ef; --rail-tick:#535b75;
+  --rail-thumb:#bbc1d6; --rail-select:#6044d82b; --rail-ring:#5033bd;
+  --track-purple:#7964d8; --track-teal:#11806e; --track-cut:#cf435f;
+  --track-cut-base:#ffe2e9; --rail-division:#353958;
+}
+:root[data-theme="dark"] {
+  --studio-bg:#10111c; --surface:#1a1c2c; --inset:#222539; --input:#141624;
+  --text:#f1f2fb; --detail:#d4d7eb; --hint:#adb3ca; --line-ui:#34384f; --edge:#4a506a;
+  --accent:#b9acff; --action:#7154e0; --action-hover:#6548cf; --on-action:#fff;
+  --wash:#302950; --wash-hover:#3c3364; --upload:#24213d; --dash:#7769b6;
+  --positive:#76e0bd; --positive-bg:#173630; --positive-line:#2a6254;
+  --warning:#ffd798; --warning-bg:#372d20; --warning-line:#675335;
+  --danger:#ff9aa9; --danger-bg:#442535; --danger-line:#724052; --danger-fill:#b73551;
+  --focus:#b9acff; --shade:0 4px 16px #0707112b;
+  --monitor:linear-gradient(115deg,#202136,#151727 72%); --needle:#ff897e;
+  --rail-bg:#212338; --rail-grid:#ffffff0d; --rail-tick:#b6b9cf;
+  --rail-thumb:#676b87; --rail-select:#c6b9ff44; --rail-ring:#e7dfff;
+  --track-purple:#9786fa; --track-teal:#47cbb6; --track-cut:#ff8d9d;
+  --track-cut-base:#572c44; --rail-division:#d7dbf7;
+}
+html{background:var(--studio-bg);accent-color:var(--action)}
+::selection{background:var(--wash-hover);color:var(--text)}
+#studio-theme{display:inline-flex;align-items:center;flex:none;padding:3px;gap:2px;
+  background:var(--inset);border:1px solid var(--line-ui);border-radius:11px;line-height:1}
+#studio-theme button{display:flex;align-items:center;justify-content:center;gap:5px;
+  font:550 12px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  min-width:32px;height:30px;border:1px solid transparent;background:transparent;
+  color:var(--hint);border-radius:8px;padding:0 9px;cursor:pointer;white-space:nowrap}
+#studio-theme button:hover{background:var(--wash);color:var(--accent);border-color:transparent}
+#studio-theme button[aria-pressed="true"]{background:var(--surface);color:var(--accent);
+  border-color:var(--line-ui);box-shadow:0 1px 4px #17192b12}
+[data-theme=dark] #studio-theme button[aria-pressed="true"]{background:var(--wash-hover);color:#eeeaff;border-color:#5c518b}
+#studio-theme svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#studio-theme button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(max-width:960px){#studio-theme button span{display:none}#studio-theme button{padding:0 7px}}
+@media(prefers-reduced-motion:reduce){#studio-theme button{transition:none}}
+</style>
 </head>
 <body>
 
@@ -32,7 +126,11 @@ header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;font-we
 header p{margin:0;color:var(--mute);max-width:68ch}
 </style>
 <header class="band"><div class="wrap">
-  <h1>口播自动剪辑</h1>
+  <div class="studio-heading"><h1>口播自动剪辑</h1><div id="studio-theme" role="group" aria-label="界面外观">
+  <button type="button" data-mode="auto" aria-label="跟随系统" title="跟随系统"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>系统</span></button>
+  <button type="button" data-mode="light" aria-label="日间模式" title="日间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>日间</span></button>
+  <button type="button" data-mode="dark" aria-label="夜间模式" title="夜间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 14A9.1 9.1 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><span>夜间</span></button>
+</div></div>
   <p>拖进口播视频和你的 SRT 字幕（没有字幕可以点按钮在本机识别）：每句只留最后一遍，之前相似的旧版本和中间的废话都剪掉；首尾不留白，长停顿可选压短。本地运行，视频不离开你的电脑。</p>
 </div></header>
 
@@ -137,7 +235,7 @@ header p{margin:0;color:var(--mute);max-width:68ch}
     </div>
     <div class="tlw" id="tlw"><div class="tl" id="tl" aria-label="时间线：点击定位，拖红色播放头拖动，拖空白处选出一段手动保留或删除"><div class="sel" id="sel" hidden></div><div class="ph" id="ph" style="left:0"></div></div></div>
     <div class="tlk"><span class="num" style="font-weight:600" id="tlStart">0:00</span><span class="zm"><button class="zb" id="zOut" aria-label="缩小时间线" disabled>−</button><span class="num" id="zLbl" style="min-width:3em;text-align:center">1×</span><button class="zb" id="zIn" aria-label="放大时间线">+</button></span><span class="num" style="font-weight:600" id="tlEnd">0:00</span></div>
-    <div class="legend"><span><i style="background:var(--mute);opacity:.55"></i>保留的句子</span><span><i style="background:var(--red)"></i>剪掉的旧版本</span><span><i style="background:var(--ink)"></i>成片区间（含停顿）</span><span id="lgClip" hidden><i style="border-left:2px dashed var(--ink);width:2px"></i>视频分段处</span></div>
+    <div class="legend"><span><i class="kept"></i>保留的句子</span><span><i class="removed"></i>剪掉的旧版本</span><span><i class="final-cut"></i>成片区间（含停顿）</span><span id="lgClip" hidden><i class="boundary"></i>视频分段处</span></div>
     <div class="ebar" id="ebar" hidden>
       <span id="eHint">在下面的<b>逐字剪辑稿</b>里用鼠标选字，或在时间线上<b>拖动</b>，就能手动保留或删除；双击时间线选中一整句；拖红色播放头定位；⌘/Ctrl + 滚轮（或双指捏合）缩放</span>
       <span id="eSel" style="display:none"><b class="num" id="eRange"></b><span id="eNow"></span>
@@ -225,6 +323,90 @@ td.w{color:var(--mute);font-size:13px}
 td.w em{font-style:normal;color:var(--red)}
 .empty{padding:28px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:4px}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<style id="studio-koubo">
+/* 口播剪辑：紫色代表主要操作，红色表示删除或中止，青绿色表示保留。 */
+:root{--bg:var(--surface);--ink:var(--text);--mute:var(--hint);--line:var(--line-ui);
+  --soft:var(--inset);--red:var(--danger);--redsoft:var(--danger-bg)}
+body{background:var(--studio-bg);color:var(--text)}
+header.band{background:var(--surface);border-top:0;border-bottom:1px solid var(--line-ui)}
+.studio-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+.studio-heading h1{margin:0;color:var(--text)}
+header p{color:var(--hint)}
+main.band{margin-top:clamp(16px,2.2vw,30px)}
+#panel,.edl>.wrap,#clips{border:1px solid var(--line-ui);border-radius:15px;background:var(--surface);
+  padding:clamp(14px,1.7vw,22px);box-shadow:var(--shade)}
+#clips{margin-top:12px;padding:12px}
+.stage{border-radius:15px;background:#10111c;box-shadow:var(--shade)}
+.stage video{background:#0b0c13}
+.drop{border:1.5px dashed var(--dash);border-radius:15px;background:var(--upload)}
+.drop b{color:var(--accent)}
+.drop.over{background:var(--wash-hover);border-color:var(--accent)}
+.chip{background:var(--surface);color:var(--detail);border-color:var(--edge)}
+.chip.ok{background:var(--positive-bg);color:var(--positive);border-color:var(--positive-line)}
+.btn,.cl .mv,.zb,.st,.f select{border-radius:9px;border:1px solid var(--edge);background:var(--surface);color:var(--text)}
+.btn:not(:disabled):hover,.cl .mv:not(:disabled):hover,.zb:not(:disabled):hover{
+  background:var(--wash);border-color:var(--dash);color:var(--accent)}
+.btn.pri,#bExp,#bSave,#bMSave,#sampleBtn{color:var(--on-action);background:var(--action);border-color:var(--action);box-shadow:0 2px 5px #27156b16}
+.btn.pri:not(:disabled):hover,#bExp:not(:disabled):hover,#bSave:hover,#bMSave:hover,#sampleBtn:hover{
+  color:var(--on-action);background:var(--action-hover);border-color:var(--action-hover)}
+.btn.red:not(#bExp),tr.del .st{background:var(--danger-fill);color:white;border-color:var(--danger-fill)}
+.btn.red:not(#bExp):not(:disabled):hover,tr.del .st:hover{background:#a22b43;color:white;border-color:#a22b43}
+.btn:disabled,.zb:disabled,.cl .mv:disabled{opacity:.5;box-shadow:none}
+.btn:disabled:not(.pri):not(.red){color:var(--hint);background:var(--inset);opacity:.72;border-color:var(--line-ui)}
+.under .lk,.ebar .lk,.msg .lk,.f label output,details.set summary::marker{color:var(--accent)}
+.under #asrBtn.pri{color:var(--on-action)}
+.cl{margin-top:0;border-top:0}
+.cl li.on,tr.cur{background:var(--wash)}
+.cl .cn:hover{color:var(--accent)}
+.stats{border-top:0;padding-top:0}
+.stat .v{color:var(--text)}
+.stat .v.r{color:var(--danger)}
+#sOut{color:var(--accent)}
+.tlw{border-radius:10px;scrollbar-color:var(--rail-thumb) var(--rail-bg);background:var(--rail-bg);box-shadow:0 0 0 1px var(--line-ui)}
+.tl{background:repeating-linear-gradient(90deg,var(--rail-grid) 0 1px,transparent 1px 12.5%),var(--monitor)}
+.tl .seg{background:var(--track-purple);opacity:1;border-radius:4px}
+.tl .seg.del{background:repeating-linear-gradient(135deg,var(--track-cut) 0 4px,var(--track-cut-base) 4px 7px)}
+.tl .blk{background:var(--track-teal);border-radius:3px}
+.tl .sel{background:var(--rail-select);box-shadow:inset 0 0 0 2px var(--rail-ring)}
+.tl .ph,.tl .ph::before{background:var(--needle)}
+.tl .cb{border-color:var(--rail-division);opacity:.85}
+.legend i{border-radius:3px}
+.legend .kept{background:var(--track-purple)}
+.legend .removed{background:repeating-linear-gradient(135deg,var(--track-cut) 0 4px,var(--track-cut-base) 4px 7px)}
+.legend .final-cut{background:var(--track-teal)}
+.legend .boundary{width:2px;border-left:2px dashed var(--hint)}
+.tlk .num{color:var(--rail-tick)}.ebar b{color:var(--detail)}
+:root[data-theme="light"] .tl .ph{box-shadow:0 0 0 1px #ffffffd9}
+:root[data-theme="light"] .tl .sel{outline:1px solid #fff;outline-offset:-3px}
+:root[data-theme="light"] .tl .seg{box-shadow:inset 0 0 0 1px #55419533}
+:root[data-theme="light"] .tl .seg.del{box-shadow:inset 0 0 0 1px #b6334955}
+.ebar{background:var(--inset);border-radius:9px}
+.prog{background:var(--inset)}.prog i{background:var(--action)}
+.msg.err,.jerr,td.w em{color:var(--danger)}
+.f input[type=range],.tog input{accent-color:var(--action)}
+.f select,#jtxt{background:var(--input);color:var(--text);border-color:var(--edge)}
+#jtxt{border-radius:9px;caret-color:var(--accent)}
+#jtxt::placeholder{color:var(--hint);opacity:1}
+#jtxt.over{background:var(--wash);border-color:var(--accent)}
+#jdlg,.ftb{background:var(--surface);border:1px solid var(--edge);border-radius:14px;box-shadow:0 12px 42px #0e0d2b30}
+#jdlg::backdrop{background:#09091d88;backdrop-filter:blur(3px)}
+#jdlg code{background:var(--wash);color:var(--accent);padding:1px 4px;border-radius:4px}
+.edl .empty{background:var(--inset);border-color:var(--edge);border-radius:10px}
+th{border-bottom:1px solid var(--line-ui);background:var(--inset)}
+.st{background:var(--positive-bg);color:var(--positive);border-color:var(--positive-line)}
+.st:hover{border-color:var(--positive)}
+.txt .c:hover{background:var(--wash)}
+.txt .c.d,s.dx,tr.del td.x{color:var(--danger);text-decoration-color:var(--danger)}
+.txt .c.d,s.dx{background:var(--danger-bg)}
+.txt .c.m{box-shadow:inset 0 -3px var(--positive)}
+.txt .c.d.m{box-shadow:inset 0 -3px var(--danger)}
+.txt .c.s{background:var(--wash-hover);color:var(--text);outline:1px solid var(--accent)}
+.txt .c.now{outline:2px solid var(--accent);outline-offset:1px}
+button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible,[role=button]:focus-visible{
+  outline:2px solid var(--focus);outline-offset:3px}
+@media(max-width:600px){.studio-heading h1{font-size:clamp(20px,5vw,30px)}.studio-heading{gap:10px}
+  .stat .v{font-size:clamp(21px,6vw,29px)}.stats{gap:7px}.acts{gap:8px}.acts .btn{padding:0 12px}}
 </style>
 <section class="band edl" style="padding-top:0"><div class="wrap">
   <h2>逐字剪辑稿</h2>
