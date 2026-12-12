@@ -118,6 +118,45 @@ def test_cut(work):
     check("没有留下临时文件", not left, str(left))
 
 
+def test_jianying(work):
+    print("剪映草稿")
+    import jianying_draft as J
+    try:
+        J.check_closed()
+        ok, why = True, ""
+    except ValueError as e:
+        ok, why = "仍在运行" in str(e), str(e)
+    check("能判断剪映是否在运行", ok, why)
+    if plat.IS_WIN:
+        msg = "选择 草稿位置"
+        check("目录选择框能用（没有 tkinter）", J.choose_folder_windows(msg, test=True) == msg)
+    src = os.path.join(APP, "sample.mp4")
+    size = os.path.getsize(src)
+    data = J.plan({"format": "koubo-jianying/2", "name": "自测 草稿", "fps": 30, "srt": "1\n00:00:00,000 --> 00:00:01,000\n你好\n",
+                   "media": [{"name": "示例 口播.mp4", "size": size, "duration": 17000000, "width": 360, "height": 640}],
+                   "blocks": [[0, 5000000, 7000000], [0, 8000000, 10000000]],
+                   "notes": [{"at": 0, "items": [{"source": "示例 口播.mp4", "from": 1000000, "to": 3000000, "text": "旧的一遍", "reason": "后面重说了"}]}]})
+    root = os.path.realpath(os.path.join(work, "草稿库"))
+    os.makedirs(root)
+    with open(os.path.join(root, "root_meta_info.json"), "w", encoding="utf-8") as f:
+        json.dump({"all_draft_store": [], "draft_ids": 0, "root_path": root.replace(os.sep, "/")}, f)
+    real, J.check_closed = J.check_closed, lambda: None      # 写的是临时的假草稿库，和剪映开没开无关
+    try:
+        with open(src, "rb") as f:
+            r = J.build(data, root, True, f)
+    finally:
+        J.check_closed = real
+    d = r["path"]
+    with open(os.path.join(d, "draft_content.json"), encoding="utf-8") as f:
+        c = json.load(f)
+    with open(os.path.join(root, "root_meta_info.json"), encoding="utf-8") as f:
+        idx = json.load(f)
+    check("草稿里有 2 个片段和 1 个红标", len(c["tracks"][0]["segments"]) == 2 and len(c["time_marks"]["mark_items"]) == 1)
+    check("原片完整复制进草稿", os.path.getsize(os.path.join(d, "Resources", "示例 口播.mp4")) == size)
+    check("草稿登记进首页索引，原索引有备份", len(idx["all_draft_store"]) == 1 and os.path.exists(r["backup"]))
+    check("没有留下临时文件夹", not [n for n in os.listdir(root) if n.startswith((".koubo-", ".index_"))])
+
+
 def test_asr(work):
     print("本机识别")
     cfgp = os.path.join(APP, "config.json")
@@ -164,6 +203,7 @@ def main():
         test_server()
         test_pids()
         test_cut(work)
+        test_jianying(work)
         if "--asr" in FLAGS:
             test_asr(work)
         if "--matte" in FLAGS:

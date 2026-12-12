@@ -96,7 +96,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: 发布到 Release 页面
+      - name: 发布到 Release 页面（更新说明取自标签里写的内容）
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes \
+          git clone -q --bare "https://github.com/$GITHUB_REPOSITORY.git" repo.git
+          git -C repo.git for-each-ref --format='%(contents:body)' "refs/tags/$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes \
             || gh release upload "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --clobber

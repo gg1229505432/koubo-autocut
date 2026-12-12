@@ -165,6 +165,34 @@ def check_closed():
     if running:
         raise ValueError("剪映仍在运行。请保存工作并完全退出剪映（Mac 按 ⌘Q），再重试。")
 
+# 懒人包自带的 Python 没有 tkinter，用系统自带的 PowerShell 弹目录选择框。
+# 提示文字走环境变量，不拼进命令；置顶的空窗口让选择框不被浏览器挡住。
+PICK_WINDOWS = """
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}
+$box = New-Object System.Windows.Forms.FolderBrowserDialog
+$box.Description = $env:KOUBO_PICK_MESSAGE
+if ($env:KOUBO_PICK_TEST) { [Console]::Write($env:KOUBO_PICK_MESSAGE); exit 0 }
+if ($box.ShowDialog($owner) -eq 'OK') { [Console]::Write($box.SelectedPath) }
+$owner.Dispose()
+"""
+
+def choose_folder_windows(message, test=False):
+    env = dict(os.environ, KOUBO_PICK_MESSAGE=message)
+    env.pop("KOUBO_PICK_TEST", None)
+    if test:                            # 自测用：走完整条路，只是不弹窗
+        env["KOUBO_PICK_TEST"] = "1"
+    try:
+        p = subprocess.run(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", PICK_WINDOWS],
+                           capture_output=True, env=env)
+    except OSError as exc:
+        raise ValueError("系统无法打开目录选择器") from exc
+    if p.returncode:
+        raise ValueError("系统无法打开目录选择器")
+    return p.stdout.decode("utf-8").strip("\ufeff\r\n")
+
 def choose_folder(message):
     if MAC:
         # 提示文字是固定的，文件名和 JSON 均不作为 AppleScript 执行。
@@ -174,6 +202,8 @@ def choose_folder(message):
         result = p.stdout.decode("utf-8").rstrip("\r\n")
         if p.returncode and b"-128" not in p.stderr:
             raise ValueError("系统无法打开目录选择器，请检查文件夹访问权限")
+    elif WIN:
+        result = choose_folder_windows(message)
     else:
         try:
             import tkinter as tk
