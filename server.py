@@ -157,6 +157,7 @@ class H(SimpleHTTPRequestHandler):
     def end_headers(self):
         # 不让浏览器缓存页面：程序更新后刷新一下就是新版
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Koubo-Layout", "1")
         super().end_headers()
 
     def _json(self, code, obj):
@@ -262,6 +263,9 @@ class H(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         if not self._origin_ok():
             return self._json(403, {"error": "只接受本机网页的请求"})
+        if u.path.startswith("/api/paipian/"):
+            from paipian import api
+            return api.handle(self, u.path[len("/api/paipian"):], PORT)
         if u.path in ("/api/jianying/prepare", "/api/jianying/write"):
             import jianying_draft
             return jianying_draft.handle(self, u.path, PORT)

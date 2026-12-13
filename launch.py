@@ -67,6 +67,8 @@ def export_api(url):
             return "unknown"
     except urllib.error.HTTPError as err:
         with err:
+            if err.headers.get("X-Koubo-Layout") != "1":
+                return "legacy"
             try:
                 data = json.loads(err.read(4096))
             except (TypeError, ValueError):

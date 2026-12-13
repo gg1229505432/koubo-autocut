@@ -23,100 +23,8 @@ button,input,select{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script id="studio-theme-init">
-(()=>{
-  const root=document.documentElement;
-  const media=window.matchMedia('(prefers-color-scheme: dark)');
-  const key='studio-theme-v1';
-  const localWeb=location.hostname==='127.0.0.1'||location.hostname==='localhost';
-  const valid=v=>['auto','light','dark'].includes(v);
-  function read(){
-    // 本地 Python 服务每次启动的端口可能不同。只记录主题名。
-    if(localWeb)try{
-      const token=document.cookie.split(/;\s*/).find(x=>x.startsWith(key+'='));
-      if(token&&valid(token.slice(key.length+1)))return token.slice(key.length+1);
-    }catch{}
-    try{const saved=localStorage.getItem(key);if(valid(saved))return saved}catch{}
-    return 'auto';
-  }
-  let preference=read();
-  function render(){
-    const dark=preference==='dark'||(preference==='auto'&&media.matches);
-    root.dataset.theme=dark?'dark':'light';
-    root.style.colorScheme=root.dataset.theme;
-    root.dataset.appearance=preference;
-    document.querySelectorAll('#studio-theme button').forEach(b=>{
-      b.setAttribute('aria-pressed',String(b.dataset.mode===preference));
-    });
-  }
-  render();
-  document.addEventListener('DOMContentLoaded',()=>{
-    document.querySelectorAll('#studio-theme button').forEach(b=>b.addEventListener('click',()=>{
-      preference=b.dataset.mode;
-      render();
-      try{localStorage.setItem(key,preference)}catch{}
-      if(localWeb)try{document.cookie=key+'='+preference+'; Path=/; Max-Age=31536000; SameSite=Strict'}catch{}
-    }));
-    render();
-  },{once:true});
-  if(media.addEventListener)media.addEventListener('change',render);
-  else if(media.addListener)media.addListener(render);
-  function sync(){preference=read();render()}
-  window.addEventListener('storage',e=>{if(e.key===key)sync()});
-  if(localWeb)window.addEventListener('focus',()=>{
-    try{if(document.cookie.split(/;\s*/).some(v=>v.startsWith(key+'=')))sync()}catch{}
-  });
-})();
-</script>
-<style id="studio-colors">
-:root {
-  --studio-bg:#f5f6fa; --surface:#ffffff; --inset:#f8f9fc; --input:#ffffff;
-  --text:#1c1c2b; --detail:#4c5168; --hint:#656b80; --line-ui:#e3e5ec; --edge:#d3d6e2;
-  --accent:#6146dd; --action:#6146dd; --action-hover:#5137c6; --on-action:#ffffff;
-  --wash:#f0edff; --wash-hover:#e9e4ff; --upload:#faf9ff; --dash:#b7aaf2;
-  --positive:#126b55; --positive-bg:#e4f7ef; --positive-line:#a5e6cd;
-  --warning:#805216; --warning-bg:#fffaed; --warning-line:#f5e2b4;
-  --danger:#b63647; --danger-bg:#fce9ee; --danger-line:#f4c4cc; --danger-fill:#b63349;
-  --focus:#765ae6; --shade:0 3px 10px #21264705;
-  /* 日间采用白底、浅灰蓝轨道和深色时间码。 */
-  --monitor:linear-gradient(180deg,#ffffff,#fcfcff); --needle:#c52d4b;
-  --rail-bg:#f1f3fa; --rail-grid:#dce0ef; --rail-tick:#535b75;
-  --rail-thumb:#bbc1d6; --rail-select:#6044d82b; --rail-ring:#5033bd;
-  --track-purple:#7964d8; --track-teal:#11806e; --track-cut:#cf435f;
-  --track-cut-base:#ffe2e9; --rail-division:#353958;
-}
-:root[data-theme="dark"] {
-  --studio-bg:#10111c; --surface:#1a1c2c; --inset:#222539; --input:#141624;
-  --text:#f1f2fb; --detail:#d4d7eb; --hint:#adb3ca; --line-ui:#34384f; --edge:#4a506a;
-  --accent:#b9acff; --action:#7154e0; --action-hover:#6548cf; --on-action:#fff;
-  --wash:#302950; --wash-hover:#3c3364; --upload:#24213d; --dash:#7769b6;
-  --positive:#76e0bd; --positive-bg:#173630; --positive-line:#2a6254;
-  --warning:#ffd798; --warning-bg:#372d20; --warning-line:#675335;
-  --danger:#ff9aa9; --danger-bg:#442535; --danger-line:#724052; --danger-fill:#b73551;
-  --focus:#b9acff; --shade:0 4px 16px #0707112b;
-  --monitor:linear-gradient(115deg,#202136,#151727 72%); --needle:#ff897e;
-  --rail-bg:#212338; --rail-grid:#ffffff0d; --rail-tick:#b6b9cf;
-  --rail-thumb:#676b87; --rail-select:#c6b9ff44; --rail-ring:#e7dfff;
-  --track-purple:#9786fa; --track-teal:#47cbb6; --track-cut:#ff8d9d;
-  --track-cut-base:#572c44; --rail-division:#d7dbf7;
-}
-html{background:var(--studio-bg);accent-color:var(--action)}
-::selection{background:var(--wash-hover);color:var(--text)}
-#studio-theme{display:inline-flex;align-items:center;flex:none;padding:3px;gap:2px;
-  background:var(--inset);border:1px solid var(--line-ui);border-radius:11px;line-height:1}
-#studio-theme button{display:flex;align-items:center;justify-content:center;gap:5px;
-  font:550 12px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-  min-width:32px;height:30px;border:1px solid transparent;background:transparent;
-  color:var(--hint);border-radius:8px;padding:0 9px;cursor:pointer;white-space:nowrap}
-#studio-theme button:hover{background:var(--wash);color:var(--accent);border-color:transparent}
-#studio-theme button[aria-pressed="true"]{background:var(--surface);color:var(--accent);
-  border-color:var(--line-ui);box-shadow:0 1px 4px #17192b12}
-[data-theme=dark] #studio-theme button[aria-pressed="true"]{background:var(--wash-hover);color:#eeeaff;border-color:#5c518b}
-#studio-theme svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#studio-theme button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-@media(max-width:960px){#studio-theme button span{display:none}#studio-theme button{padding:0 7px}}
-@media(prefers-reduced-motion:reduce){#studio-theme button{transition:none}}
-</style>
+<script src="lib/studio-theme.js"></script>
+<link rel="stylesheet" href="lib/studio-theme.css">
 <style id="quiet-controls">
 #quietBox{margin-top:14px;background:var(--inset);border:1px solid var(--line-ui);border-radius:12px;padding:10px 14px}
 #quietBox .qbar{display:flex;align-items:center;gap:3px 12px;flex-wrap:wrap}
@@ -145,7 +53,9 @@ header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;font-we
 header p{margin:0;color:var(--mute);max-width:68ch}
 </style>
 <header class="band"><div class="wrap">
-  <div class="studio-heading"><h1>口播自动剪辑</h1><div id="studio-theme" role="group" aria-label="界面外观">
+  <div class="studio-heading"><h1>口播自动剪辑</h1>
+  <a class="layout-link" href="#paipian">特效排片 <span aria-hidden="true">→</span></a>
+  <div id="studio-theme" role="group" aria-label="界面外观">
   <button type="button" data-mode="auto" aria-label="跟随系统" title="跟随系统"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>系统</span></button>
   <button type="button" data-mode="light" aria-label="日间模式" title="日间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>日间</span></button>
   <button type="button" data-mode="dark" aria-label="夜间模式" title="夜间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 14A9.1 9.1 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><span>夜间</span></button>
@@ -293,6 +203,7 @@ header p{margin:0;color:var(--mute);max-width:68ch}
       <button class="btn red" id="asrStop" hidden>■ 停止识别</button>
       <button class="btn red" id="mStop" hidden>■ 停止抠像</button>
       <button class="btn pri" id="bPrev" disabled>▶ 预览成片</button>
+      <button type="button" class="btn pri" id="bLayout" disabled>下一步：特效排片</button>
       <button type="button" class="btn pri" id="bDraft" disabled>导出剪映草稿</button>
       <dialog id="draftBox" aria-labelledby="draftTitle">
         <h3 id="draftTitle">导出剪映草稿</h3>
@@ -407,6 +318,13 @@ body{background:var(--studio-bg);color:var(--text)}
 header.band{background:var(--surface);border-top:0;border-bottom:1px solid var(--line-ui)}
 .studio-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px}
 .studio-heading h1{margin:0;color:var(--text)}
+.layout-link{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--dash);color:var(--accent);
+  background:var(--wash);padding:8px 14px;border-radius:10px;text-decoration:none;font-size:14px;font-weight:600}
+.layout-link:hover{background:var(--wash-hover)}
+.studio-heading #studio-theme{margin-left:auto}
+#layoutPage{display:block;position:fixed;inset:0;z-index:10000;width:100%;height:100%;border:0;background:var(--studio-bg)}
+#layoutPage[hidden]{display:none}
+html.layout-active{overflow:hidden}
 header p{color:var(--hint)}
 main.band{margin-top:clamp(16px,2.2vw,30px)}
 #panel,.edl>.wrap,#clips{border:1px solid var(--line-ui);border-radius:15px;background:var(--surface);
@@ -567,6 +485,7 @@ button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visi
 </div></div></main>
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<iframe id="layoutPage" title="剪映特效排片" hidden></iframe>
 <script src="lib/pinyin-pro.js"></script>
 <script>
 {
@@ -1014,7 +933,7 @@ function render(){
     for(const s of g)h+=`<div class="seg${s.keep?'':' del'}" style="left:${P(s.start)};width:${P(Math.max(s.end-s.start,D*0.002))}"></div>`;
     for(const [a,z] of S.quietCuts)h+='<div class="quiet-cut" style="left:'+P(a)+';width:'+P(z-a)+'"></div>';
     tl.insertAdjacentHTML('afterbegin',h)}
-  for(const id of['bPrev','bDraft','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
+  for(const id of['bPrev','bLayout','bDraft','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
   if(onlyAudio())for(const id of ['bSub','bAi','bJsonOut'])$(id).disabled=true;
   $('bJsonIn').disabled=!S.clips.length||S.busy||S.asrBusy;   // 放好视频就能导入已经剪好的 JSON，不用先有字幕
   $('monitor').classList.toggle('ready',!!ready);
@@ -1427,28 +1346,82 @@ async function draftMeta(source){
   }
   return {name,size:file.size,duration,width:Math.round(width),height:Math.round(height),fps};
 }
-async function makeDraft(snapshot,name,mode,progress,withMarks=true){
+async function draftManifest(snapshot,name,mode,withMarks=true){
   const media=[];
   for(const c of snapshot.sources)media.push(await draftMeta(c));
   const rate=media[0].fps,fps=Number.isFinite(rate)&&rate>=1&&rate<=240?+rate.toFixed(3):30;
   const notes=withMarks?snapshot.marks:[];
-  const body=JSON.stringify({format:notes.length?'koubo-jianying/2':'koubo-jianying/1',notes,name,mode,media,blocks:snapshot.blocks,srt:snapshot.srt,fps});
+  return {format:notes.length?'koubo-jianying/2':'koubo-jianying/1',notes,name,mode,media,blocks:snapshot.blocks,srt:snapshot.srt,fps};
+}
+async function makeDraft(snapshot,name,mode,progress,withMarks=true){
+  const manifest=await draftManifest(snapshot,name,mode,withMarks);
+  const {notes}=manifest;
+  const body=JSON.stringify(manifest);
   const r=await fetch('/api/jianying/prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Koubo-Draft':'1'},body});
   if(r.status===404)throw Error('当前地址的服务缺少剪映导出接口。请保留此页面，重启同一端口的口播服务后直接重试，不要刷新。');
   const pre=await r.json();
   if(notes.length&&pre.error?.includes('清单版本不符'))throw Error('当前服务还不支持红标。先导出剪辑 JSON，再用更新后的启动器打开新版。');
   if(!r.ok||!pre.token)throw Error(pre.error||'草稿库检查失败。');
   if(notes.length&&pre.markCount!==notes.length)throw Error('红标数量校验失败，已停止导出。');
+  return writeDraft(snapshot,pre.token,progress);
+}
+function writeDraft(snapshot,token,progress){
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
     xhr.open('POST','/api/jianying/write');xhr.responseType='json';
-    xhr.setRequestHeader('X-Koubo-Draft','1');xhr.setRequestHeader('X-Koubo-Token',pre.token);
+    xhr.setRequestHeader('X-Koubo-Draft','1');xhr.setRequestHeader('X-Koubo-Token',token);
     xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.floor(e.loaded/e.total*100))};
     xhr.onerror=()=>reject(Error('本机连接中断，请检查终端和草稿目录。'));
     xhr.onload=()=>{const doc=xhr.response;if(xhr.status===200&&doc?.path)resolve(doc);else reject(Error(doc?.error||'无法保存草稿。'))};
     xhr.send(new Blob(snapshot.sources.map(c=>c.file),{type:'application/octet-stream'}));
   });
 }
+// 切换时保留两个页面和本地 File 对象，不把原片写到浏览器存储。
+const layoutPage=$('layoutPage');
+const editorParts=document.querySelectorAll('body > header, body > main');
+const editorTitle=document.title;
+let pendingCut=null;
+function showWorkspace(){
+  const active=location.hash==='#paipian';
+  if(active){
+    stopPreview();
+    v.pause();
+    if(!layoutPage.hasAttribute('src'))layoutPage.src='/paipian/';
+  }
+  for(const part of editorParts)part.inert=active;
+  layoutPage.hidden=!active;
+  document.documentElement.classList.toggle('layout-active',active);
+  document.title=active?'特效排片 · 口播自动剪辑':editorTitle;
+  if(active&&pendingCut&&layoutPage.contentWindow.useCut){
+    const next=pendingCut;
+    pendingCut=null;
+    try{
+      layoutPage.contentWindow.useCut(next);
+      layoutPage.contentWindow.scrollTo(0,0);
+    }catch(e){
+      location.hash='editor';
+      msg(e.message,true);
+    }
+  }
+}
+layoutPage.addEventListener('load',showWorkspace);
+window.addEventListener('hashchange',showWorkspace);
+$('bLayout').onclick=async()=>{
+  const button=$('bLayout');
+  button.disabled=true;
+  stopPreview();
+  v.pause();
+  try{
+    const snapshot=draftSnapshot();
+    const manifest=await draftManifest(snapshot);
+    pendingCut={...manifest,duration:snapshot.duration,
+      write:(token,progress)=>writeDraft(snapshot,token,progress)};
+    location.hash='paipian';
+    showWorkspace();
+  }catch(e){msg(e.message,true)}
+  finally{render()}
+};
+showWorkspace();
 const draftDialog=$('draftBox');
 let draftData=null,draftBusy=false;
 $('draftWhere').onchange=()=>{

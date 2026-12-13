@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>if(window.parent===window)location.replace('/#paipian')</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>剪映自动排片 · 本地工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{--violet:#6146dd;--dark:#1c1c2b;--muted:#6c7285;--stroke:#e3e5ec;--mono:ui-monospace,"SF Mono",Consolas,monospace}
+body{margin:0;background:#f5f6fa;color:var(--dark);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,label.check{cursor:pointer}
+button{border:1px solid var(--stroke);background:white;border-radius:9px;font-size:13px;font-weight:550;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 13px;transition:.16s}
+button:not(:disabled):hover{border-color:#aa99ed;color:var(--violet);background:#f6f4ff}
+button:disabled{opacity:.52;cursor:default}
+button:active:not(:disabled){transform:scale(.98)}
+:focus-visible{outline:3px solid #a694ff75;outline-offset:2px}
+button.primary{background:var(--violet);color:#fff;border-color:transparent;box-shadow:0 3px 6px #36208a1c;padding:12px 22px;font-weight:600;font-size:14px}
+button.primary:not(:disabled):hover{color:white;background:#5336c8}
+button.flat{background:none;border-color:transparent;color:var(--violet);padding:4px 6px}
+input,select,textarea{padding:9px 11px;border:1px solid #dbdee7;border-radius:8px;background:#fff;width:100%;min-width:0;font-size:13px}
+select{padding-right:22px;text-overflow:ellipsis}
+input:focus,select:focus,textarea:focus{border-color:var(--violet)}
+input[type=checkbox]{accent-color:var(--violet);width:15px;height:15px;margin:0}
+[hidden]{display:none!important}
+svg{width:17px;height:17px;flex-shrink:0;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,p{margin:0}
+h1{font-size:18px;font-weight:680;letter-spacing:.01em}
+h2{font-size:15px;font-weight:650}
+small,.small{font-size:12px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:9px}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wrap{width:min(1230px,94vw);margin:0 auto}
+header{background:#fff;border-bottom:1px solid var(--stroke)}
+header>.wrap{height:68px}
+.logo{background:linear-gradient(135deg,#836df6,#5436db);color:white;border-radius:10px;display:grid;place-items:center;width:34px;height:34px;box-shadow:0 3px 9px #6146dd22}
+.logo svg{width:25px;height:25px}
+.local{color:#22705c;font-size:12px;margin-right:10px;display:flex;align-items:center;gap:6px}
+.local:before{content:"";width:7px;height:7px;border-radius:50%;background:#1ea47c;box-shadow:0 0 0 3px #def6ed}
+main{padding:24px 0}
+.workspace{display:grid;grid-template-columns:minmax(320px,365px) minmax(0,1fr);gap:18px;align-items:start}
+.card{background:white;border:1px solid var(--stroke);border-radius:15px;box-shadow:0 3px 9px #21264704;min-width:0}
+.pad{padding:20px}
+.left{display:grid;grid-template-columns:minmax(0,1fr);gap:17px}
+.left h2,.tablehead h2{display:flex;gap:9px;align-items:center}
+.left h2 svg,.tablehead h2 svg{color:#765ae6}
+#picker{border:1.5px dashed #c3b9f5;background:#faf9ff;display:flex;width:100%;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:15px 7px;border-radius:11px;min-height:119px}
+#picker:hover,#picker.over,textarea.over{background:#f0edff;border-color:var(--violet)}
+#picker svg{width:30px;height:30px;color:var(--violet);margin-bottom:4px;stroke-width:1.6}
+#pickLabel{font-size:14px;color:var(--violet);font-weight:600}
+#pickSub{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:98%}
+.field{display:grid;gap:6px;font-weight:530;font-size:13px;min-width:0}
+.field small,.check{font-weight:400}
+hr{width:100%;height:1px;background:#ebecf2;border:0;margin:0}
+.edit{background:#fafbfe;border-radius:9px;border:1px solid #dfe2ed;overflow:hidden}
+.edit .spread{border-bottom:1px solid #e7e8f0;padding:5px 9px;background:#f6f7fa;font-size:12px;color:var(--muted)}
+.edit select{font-size:12px;width:auto;padding:3px 4px;border:0;background:none;color:#474958}
+#raw{border:0;outline:0;padding:13px;resize:vertical;display:block;background:transparent;min-height:140px;height:150px;font:13px/1.75 var(--mono);border-radius:0;tab-size:2;color:#39365f}
+#raw::placeholder{color:#888da1}
+.edit:focus-within{border-color:var(--violet)}
+#jsonName{overflow:hidden;text-overflow:ellipsis;max-width:157px;white-space:nowrap;font-family:var(--mono)}
+.hint{font-size:12px;color:var(--muted);line-height:1.7}
+#tips{margin-top:-7px}
+.project{display:grid;grid-template-columns:1.9fr 1fr 1fr;gap:12px;margin-bottom:14px}
+.project input,.project select{font-size:14px;font-weight:500}
+#settings{padding:16px 20px}
+.check{display:flex;align-items:center;gap:7px;font-size:13px;flex-shrink:0}
+.screen{background:linear-gradient(115deg,#202136,#191b2a 70%);border-radius:15px;color:white;overflow:hidden;box-shadow:0 4px 9px #23203311}
+.darktop{padding:18px 21px 14px}
+.tag{font-size:11px;background:#38394e;border-radius:5px;color:#c3c5d6;padding:2px 7px}
+.time{color:#c4bbff;font:600 14px var(--mono);letter-spacing:.03em}
+.tools{display:flex;gap:4px;align-items:center}
+.tools button{background:#ffffff09;color:#d0d3e8;border-color:#ffffff18;padding:4px 7px;font-size:12px;border-radius:6px;min-width:26px;height:26px}
+.tools button:hover:not(:disabled){background:#ffffff19;border-color:#ffffff44;color:white}
+.tools svg{width:13px;height:13px}
+.trackArea{display:flex;padding:0 20px 1px;max-height:300px;overflow-y:auto;scrollbar-color:#50546b transparent;scrollbar-width:thin}
+#labels{flex:0 0 54px;padding-top:29px;font:12px var(--mono);color:#b6b9cf}
+.label{height:50px;display:flex;align-items:center;gap:7px}
+.label svg{width:15px}
+#scroll{flex:1;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#4c4d66 #ffffff08}
+#rail{position:relative;min-height:174px;padding-bottom:2px}
+#ticks{height:29px;position:relative;cursor:crosshair}
+.tick{position:absolute;font:10px var(--mono);color:#b2b6ce;top:3px;white-space:nowrap}
+.tick.middle{transform:translateX(-50%)}
+.tick.last{transform:translateX(-100%)}
+.lane{position:relative;height:45px;margin-bottom:5px;border-radius:6px;background-color:#ffffff08;background-image:linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:12.5%}
+.cut{display:flex;position:absolute;align-items:center;top:1px;height:43px;gap:7px;justify-content:flex-start;text-align:left;white-space:nowrap;overflow:hidden;min-width:2px;border:1px solid #ffffff32;border-radius:5px;background:var(--fill);color:white;padding:0;font-size:11px;box-shadow:inset 0 -6px #13182c1c}
+.cut span{padding:0 8px;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px #1719325c}
+.cut img{height:100%;width:44px;object-fit:cover;opacity:.85}
+.cut img+span{padding-left:0}
+button.cut:hover:not(:disabled),.cut.focus{background:var(--fill);border-color:#fff;outline:1px solid #fff;outline-offset:-2px;color:white;filter:brightness(1.12)}
+#needle{position:absolute;top:19px;bottom:6px;width:1.5px;background:#ff897e;pointer-events:none;z-index:3}
+#needle:before{content:"";display:block;position:absolute;left:-4px;width:10px;height:10px;clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);background:#ff897e}
+.foot{padding:12px 20px 15px;font-size:12px;color:#b2b5ca}
+.foot b{font-family:var(--mono);color:#eeeef5;font-weight:500}
+.right{display:grid;gap:16px;min-width:0}
+.tablehead{padding:15px 20px}
+.tablebox{max-height:325px;min-height:155px;overflow:auto;border-radius:0 0 15px 15px}
+table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;white-space:nowrap;font-size:13px}
+td,th{padding:11px 14px;border-bottom:1px solid #edeff4;font-weight:400}
+td:first-child,th:first-child{padding-left:20px}
+td:last-child,th:last-child{padding-right:20px}
+tr:last-child td{border:0}
+th{position:sticky;top:0;z-index:1;background:#f8f9fc;color:#74798d;font-size:12px;padding-top:8px;padding-bottom:8px}
+td:not(:first-child){font:12px var(--mono);color:#4c5168}
+tr.selected{background:#f1efff}
+tbody tr:hover{background:#f8f8ff;cursor:pointer}
+.file{display:flex;gap:9px;align-items:center;font-weight:500}
+.file span{max-width:clamp(95px,17vw,310px);text-overflow:ellipsis;overflow:hidden}
+.thumb{display:grid;place-items:center;flex-shrink:0;width:36px;height:25px;background:var(--fill);border-radius:5px;overflow:hidden;color:white}
+.thumb svg{width:15px}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.laneNum{font:600 11px var(--mono);border-radius:5px;padding:4px 7px;color:var(--fill);background:color-mix(in srgb,var(--fill) 11%,white)}
+.chip{font-size:12px;color:#16775c;background:#e9f8f1;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:4px 9px}
+.chip.mild{color:#676e84;background:#f1f2f8}
+#notice,#result,#fixes{border-radius:11px;background:#fffaed;padding:13px 15px;color:#82551a;border:1px solid #f5e2b4;overflow-wrap:anywhere;font-size:13px}
+#result{background:#edfaf5;color:#146751;border-color:#bdebd8;white-space:pre-line}
+#result.bad{background:#fff2f1;color:#a03e33;border-color:#f3d1ca}
+#fixes .row{margin:8px 0}
+#fixes .row span{width:42%;overflow-wrap:anywhere;flex-shrink:0}
+#fixes button{font-size:12px}
+.output{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:18px;padding:17px 20px}
+.output>div{min-width:0}
+#path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;margin-top:4px;max-width:min(64vw,825px);direction:rtl;text-align:left;unicode-bidi:plaintext}
+#dest{width:auto;border:0;background:#f1effd;color:#553ace;padding:4px 8px;font-size:12px}
+#go{min-width:180px;white-space:nowrap}
+#go svg{width:19px;height:19px}
+#result{margin-top:13px}
+#safety{margin-top:12px;text-align:center}
+dialog{max-width:min(520px,93vw);border:none;box-shadow:0 18px 80px #17183526;border-radius:16px;padding:24px;color:var(--dark)}
+dialog::backdrop{background:#13132555;backdrop-filter:blur(3px)}
+dialog p,dialog li{margin:12px 0}
+dialog ol{padding-left:22px}
+code{font:12px/1.6 var(--mono);padding:2px 5px;background:#efedf9;color:#4b3994;border-radius:4px;overflow-wrap:anywhere}
+#busy{position:fixed;inset:0;background:#1a173744;z-index:10;display:grid;place-items:center}
+#busy div{padding:18px 23px;border-radius:15px;background:white;display:flex;gap:12px;box-shadow:0 10px 40px #17192b24;align-items:center}
+#busy div:before{content:"";width:15px;height:15px;border-radius:50%;border:2px solid #d8d3ef;border-top-color:var(--violet);animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:970px){.workspace{grid-template-columns:315px minmax(0,1fr);gap:14px}.pad{padding:15px}.project{grid-template-columns:1.5fr 1fr 1fr}.trackArea{padding:0 12px}.darktop{padding:16px 13px}.time{display:none}td,th{padding:9px}.output{padding:14px}.small{font-size:11px}}
+@media(max-width:780px){.workspace{grid-template-columns:1fr}.wrap{width:93vw}.local{display:none}header>.wrap{height:58px}.left{gap:12px}main{padding:14px 0}.output{flex-direction:column;align-items:stretch}#path{max-width:80vw}.project{grid-template-columns:1fr 1fr}.project label:first-child{grid-column:1/-1}.foot{flex-wrap:wrap;gap:6px}.tools{gap:3px}h1{font-size:16px}.time{display:none}#reset{display:none}#safety{text-align:left;font-size:12px}.field{font-size:13px}.thumb{display:none}}
+</style>
+<script src="/lib/studio-theme.js"></script>
+<link rel="stylesheet" href="../lib/studio-theme.css">
+<style id="studio-jianying">
+/* 剪映排片：时间轴、表单、浮层均跟随外观设置。 */
+:root{--dark:var(--text);--muted:var(--hint);--stroke:var(--line-ui);--violet:var(--accent)}
+body{background:var(--studio-bg)}
+header,.card,dialog,#busy div{background:var(--surface)}
+.card{box-shadow:var(--shade)}
+input,select,textarea,option{background:var(--input);color:var(--text);border-color:var(--edge)}
+button{background:var(--surface)}
+button:not(:disabled):hover{background:var(--wash);border-color:var(--dash)}
+button.primary{background:var(--action);color:var(--on-action)}
+button.primary:not(:disabled):hover{background:var(--action-hover);color:var(--on-action)}
+#reset{color:var(--hint)}
+#reset:hover{color:var(--accent)}
+.local,.chip{color:var(--positive)}
+.local:before{background:var(--positive);box-shadow:0 0 0 3px var(--positive-bg)}
+.left h2 svg,.tablehead h2 svg{color:var(--accent)}
+#picker{background:var(--upload);border-color:var(--dash)}
+#promptGuide{width:650px;max-width:94vw;max-height:92vh}
+#promptText{height:46vh;resize:vertical;line-height:1.75;margin-bottom:12px}
+#promptGuide p,#copyStatus{font-size:13px;color:var(--muted)}
+#promptGuide .primary{flex-shrink:0}
+#promptActions{flex-wrap:wrap;gap:3px;font-size:13px}
+#picker:hover,#picker.over,textarea.over{background:var(--wash);border-color:var(--accent)}
+hr{background:var(--line-ui)}
+.edit{background:var(--input);border-color:var(--edge)}
+.edit .spread,th{color:var(--hint);background:var(--inset);border-color:var(--line-ui)}
+.edit select,td:not(:first-child){color:var(--detail)}
+#raw{color:var(--text);caret-color:var(--accent)}
+#raw::placeholder{color:var(--hint);opacity:1}
+#raw.over{background:var(--wash)}
+.edit:focus-within{border-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--action)}
+td{border-color:var(--line-ui)}
+tbody tr:hover{background:var(--upload)}
+tbody tr.selected{background:var(--wash)}
+.laneNum{background:var(--inset);color:var(--detail);box-shadow:inset 3px 0 var(--fill);padding-left:10px}
+.chip{background:var(--positive-bg)}
+.chip.mild{background:var(--inset);color:var(--hint)}
+#notice,#fixes{color:var(--warning);background:var(--warning-bg);border-color:var(--warning-line)}
+#result{color:var(--positive);background:var(--positive-bg);border-color:var(--positive-line)}
+#result.bad{color:var(--danger);background:var(--danger-bg);border-color:var(--danger-line)}
+#dest,code{color:var(--accent);background:var(--wash)}
+#busy div:before{border-color:var(--edge);border-top-color:var(--accent)}
+.screen{color:var(--text);background:var(--monitor);box-shadow:0 0 0 1px var(--line-ui),var(--shade)}
+#needle,#needle:before{background:var(--needle)}
+[data-theme=dark] dialog::backdrop,[data-theme=dark] #busy{background:#060713aa}
+[data-theme=dark] button.primary:disabled{background:#393452;color:#bfb8dc;opacity:1}
+:focus-visible{outline:2px solid var(--focus)}
+@media(max-width:560px){
+  header>.wrap{min-height:62px;height:auto;gap:6px;flex-wrap:wrap;padding:9px 0}
+  header .row{gap:6px}header .logo{width:29px;height:29px}
+  #help{width:34px;height:34px;font-size:0;padding:0;gap:0}
+  header h1{font-size:15px}
+}
+@media(max-width:365px){header>.wrap{justify-content:center;gap:8px 15px}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* 时间轴使用独立的前景与背景色，切换时无需重新生成片段。 */
+.screen .time{color:var(--accent)}
+.screen .tick,.screen #labels,.screen .foot{color:var(--rail-tick)}
+.screen .foot b{color:var(--text)}
+.screen .trackArea,.screen #scroll{scrollbar-color:var(--rail-thumb) transparent}
+.screen .lane{background-color:var(--rail-bg);background-image:linear-gradient(90deg,var(--rail-grid) 1px,transparent 1px)}
+:root[data-theme="light"] .screen .tag{background:var(--wash);color:#5536bd}
+:root[data-theme="light"] .tools button{background:#fff;color:var(--detail);border-color:var(--edge)}
+:root[data-theme="light"] .tools button:hover:not(:disabled){background:var(--wash);border-color:var(--dash);color:var(--accent)}
+:root[data-theme="light"] .lane{box-shadow:inset 0 0 0 1px #e5e8f4}
+:root[data-theme="light"] .screen .cut{
+  background:#e3defc;background:color-mix(in srgb,var(--fill) 20%,white);
+  color:#27253e;color:color-mix(in srgb,var(--fill) 48%,#080c20);
+  border-color:var(--fill);border-color:color-mix(in srgb,var(--fill) 55%,white);
+  box-shadow:inset 0 -3px var(--fill);font-weight:600}
+:root[data-theme="light"] .cut span{text-shadow:none}
+:root[data-theme="light"] .cut img{opacity:1}
+:root[data-theme="light"] .screen button.cut:hover:not(:disabled),
+:root[data-theme="light"] .screen .cut.focus{
+  filter:none;background:color-mix(in srgb,var(--fill) 30%,white);
+  border-color:var(--fill);outline:2px solid var(--fill);outline-offset:-2px;color:#141429}
+:root[data-theme="light"] .screen .cut:focus-visible{outline:2px solid var(--rail-ring);outline-offset:-2px}
+:root[data-theme="light"] #needle{box-shadow:0 0 0 1px #ffffffbb}
+</style>
+<style>
+.back{color:var(--accent);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap;line-height:34px;padding-right:14px;border-right:1px solid var(--line-ui)}
+.back:hover{text-decoration:underline}
+.handoff{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 20px;margin-bottom:16px}
+.handoff strong{overflow-wrap:anywhere}
+.handoff button{flex:none}
+#cutHint{margin-top:4px}
+@media(max-width:750px){
+  header .wrap.spread,.handoff{flex-wrap:wrap}
+  header .wrap.spread{height:auto;padding-block:10px}
+  header .logo{display:none}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap spread">
+<div class="row"><a class="back" href="#editor" id="returnEditor">← 口播剪辑</a><div class="logo"><svg viewBox="0 0 28 28"><path d="M4 6h19l-6 7H4z" fill="white" stroke="none"/><path d="M4 16h10l-5 6H4zM17 16h7v6H12z" fill="white" stroke="none"/></svg></div><h1>特效排片</h1></div>
+<div class="row"><div id="studio-theme" role="group" aria-label="界面外观">
+  <button type="button" data-mode="auto" aria-label="跟随系统" title="跟随系统"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>系统</span></button>
+  <button type="button" data-mode="light" aria-label="日间模式" title="日间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>日间</span></button>
+  <button type="button" data-mode="dark" aria-label="夜间模式" title="夜间模式"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 14A9.1 9.1 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><span>夜间</span></button>
+</div>
+<button id="reset" class="flat">重置</button><button id="help" aria-label="使用说明" title="使用说明"><i data-i="help"></i>使用说明</button></div>
+</div></header>
+<main class="wrap">
+<section class="card handoff" id="handoff" hidden>
+<div><strong id="cutLabel"></strong><div class="hint" id="cutHint"></div></div>
+<button id="detach">改用文件夹主片</button>
+</section>
+<div class="workspace">
+<section class="card pad left">
+<div class="spread"><h2><i data-i="folder"></i>视频素材</h2><small id="amount">尚未选择</small></div>
+<button id="picker"><i data-i="upload"></i><span id="pickLabel">选择素材文件夹</span><small id="pickSub">支持 MP4、MOV、M4V、WebM 等格式</small></button>
+<label class="field"><span>口播主视频 <small id="mainTime">可选</small></span><select id="mainVideo"><option value="">不指定，按时间自动排轨</option></select></label>
+<label class="field"><span>SRT 字幕 <small id="subTime">仅用于提示词</small></span><select id="subtitle" disabled><option value="">请先选择素材文件夹</option></select></label>
+<hr>
+<div class="spread"><h2><i data-i="code"></i>插入时间表</h2><button id="import"><i data-i="import"></i>导入 JSON</button></div>
+<input hidden id="jsonFile" type="file" accept=".json,application/json">
+<div class="edit">
+<div class="spread"><span id="jsonName">timeline.json</span><select id="unit" aria-label="纯数字时间单位"><option value="s">单位 · 秒</option><option value="ms">单位 · 毫秒</option></select></div>
+<textarea spellcheck="false" id="raw" aria-label="粘贴时间表 JSON" placeholder='{
+  "索引动画.mp4": 3.5,
+  "终端演示.mov": "00:08.500",
+  "查询结果.mp4": [13, 21]
+}'></textarea>
+</div>
+<div id="tips" class="hint">文件名包含扩展名，时间从整条视频的起点算起。用数组可以多次插入同一段素材。</div>
+<div class="spread" id="promptActions"><button id="showPrompt" class="flat">生成 Prompt 示例</button><button id="example" class="flat">填入示例</button><button id="saveJSON" class="flat"><i data-i="down"></i>保存 JSON</button></div>
+</section>
+<div class="right">
+<section class="screen">
+<div class="darktop spread"><div class="row"><h2>时间轴预览</h2><span class="tag" id="mode">示例</span></div>
+<div class="row"><span class="time" id="pos">00:00.000</span><div class="tools"><button id="minus" title="缩小" aria-label="缩小"><i data-i="minus"></i></button><button id="fit">适配</button><button id="plus" title="放大" aria-label="放大"><i data-i="plus"></i></button></div></div></div>
+<div class="trackArea"><div id="labels"></div><div id="scroll"><div id="rail"><div id="ticks"></div><div id="lanes"></div><div id="needle"></div></div></div></div>
+<div class="spread foot"><span id="stats"></span><span id="summary"></span></div>
+</section>
+<section id="notice" role="status" hidden></section>
+<section id="fixes" hidden></section>
+<section class="card" id="settings">
+<div class="project">
+<label class="field">草稿名称<input id="name" value="自动排片" maxlength="50"></label>
+<label class="field">画布比例<select id="canvas"><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option><option value="3:4">3:4 竖屏</option><option value="1:1">1:1 方形</option></select></label>
+<label class="field">帧率<select id="fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
+</div>
+<div class="spread"><label class="check"><input id="mute" type="checkbox">插入片段静音</label><small id="muteNote">主视频保留原声</small></div>
+</section>
+<section class="card">
+<div class="spread tablehead"><h2><i data-i="layers"></i>片段明细</h2><span class="chip mild" id="status">示例数据</span></div>
+<div class="tablebox"><table><thead><tr><th>素材名称</th><th>插入时间</th><th>时长</th><th>结束时间</th><th>轨道</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</div></div>
+<section class="card output">
+<div><div class="row"><strong>输出位置</strong><select id="dest" aria-label="输出位置"><option value="default">剪映默认草稿库</option><option value="custom">指定剪映草稿库…</option><option value="out">独立目录…</option></select></div><span class="small" id="path"></span></div>
+<button id="go" class="primary" disabled><i data-i="play"></i><span id="goText">生成剪映草稿</span></button>
+</section>
+<div id="result" role="status" hidden></div>
+<p class="hint" id="safety"></p>
+</main>
+<dialog id="prepareMedia" aria-labelledby="prepareTitle">
+<div class="spread"><h2 id="prepareTitle">请先选择素材文件夹</h2><button id="closePrepare" aria-label="关闭"><i data-i="x"></i></button></div>
+<p id="prepareInfo">把以下文件放在同一个文件夹的第一层，工具只读取这一层。</p>
+<ol>
+<li id="prepareMain"><strong>口播主视频</strong>　优先放最终剪辑版，文件名标明版本。</li>
+<li id="prepareSub"><strong>SRT 字幕</strong>　使用与主视频剪辑、语速同步的字幕。</li>
+<li><strong>特效视频</strong>　放入本期用到的排行榜、进度条等全局特效，以及按口播插入的局部特效。用文件名说明内容。</li>
+</ol>
+<p class="hint">选好文件夹后，再点「生成 Prompt 示例」即可复制提示词。</p>
+<div class="spread"><button id="laterPrepare" class="flat">稍后再选</button><button id="choosePrepare" class="primary">选择素材文件夹</button></div>
+</dialog>
+<dialog id="promptGuide" aria-labelledby="promptHeading">
+<div class="spread"><h2 id="promptHeading">生成排片时间表 · Prompt 示例</h2><button id="closePrompt" aria-label="关闭提示词"><i data-i="x"></i></button></div>
+<p>核对文件名和字幕后，复制给网页版 AI。将返回的 JSON 粘贴到「插入时间表」，单位选秒。</p>
+<textarea id="promptText" aria-label="排片提示词" spellcheck="false" readonly></textarea>
+<div class="spread"><span id="copyStatus" role="status"></span><button id="copyPrompt" class="primary">复制提示词</button></div>
+</dialog>
+<dialog id="guide"><div class="spread"><h1>使用说明</h1><button id="close" aria-label="关闭"><i data-i="x"></i></button></div>
+<ol>
+<li id="step1"></li>
+<li>导入或粘贴 JSON。以 <code>{"录屏.mp4": 3.5}</code> 为例，录屏会从整个时间轴的第 3.5 秒开始，播放完整素材。<code>[3, 10.5]</code> 表示重复插入。</li>
+<li>口播主片可单独选，固定在第一轨 0 秒处，其他素材叠在上方。留空则按时间自动分轨。时间空隙保留，相互重叠的片段会放到不同轨道。</li>
+<li id="step4"></li>
+</ol>
+<p>生成前请完全退出剪映。每次都会新建一份草稿，并复制用到的视频。同名草稿自动加序号。写入剪映首页前会先备份索引。</p>
+<p id="aiHelp" class="hint"></p>
+<p class="hint">读取特效需要 ffprobe，可通过「安装可选功能」安装 ffmpeg。画面显示可能按剪映帧率取整。不同版本的草稿兼容性有差异，建议先用短素材试一次。</p>
+</dialog>
+<div id="busy" hidden><div id="busyText">正在读取素材…</div></div>
+<script src="timeline.js"></script>
+</body>
+</html>

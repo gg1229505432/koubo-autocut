@@ -65,6 +65,13 @@ def test_server():
         if not ok:
             return
         check("网页文件能取到", b"<title>" in get("/index.html")[1])
+        check("排片子项目和共用主题已打包", all(get(url)[0] == 200 for url in
+              ("/paipian/", "/paipian/timeline.js", "/lib/studio-theme.css", "/lib/studio-theme.js")))
+        origin = f"http://127.0.0.1:{PORT}"
+        req = urllib.request.Request(origin + "/api/paipian/status", data=b"{}",
+                                     headers={"Origin": origin, "X-Koubo-Layout": "1"})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            check("同一个服务提供排片接口", bool(json.load(response).get("session")))
         check("视频处理库能取到", len(get("/lib/mediabunny.min.mjs")[1]) > 100000)
         check("示例视频能取到", len(get("/sample.mp4")[1]) > 100000)
         a, m = json.loads(get("/api/asr")[1]), json.loads(get("/api/matte")[1])

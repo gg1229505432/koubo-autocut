@@ -207,7 +207,7 @@ def main(argv):
         print("  1  全部（本机识别字幕 + 人物抠像 + ffmpeg）")
         print("  2  只装本机识别字幕")
         print("  3  只装人物抠像（会连 ffmpeg 一起装）")
-        print("  4  只装 ffmpeg（命令行版要用）")
+        print("  4  只装 ffmpeg（特效排片、命令行版和人物抠像使用）")
         print("  0  不装了，退出")
         c = ask("输入数字后回车 [1]：", "1")
         want = {"1": {"asr", "matte", "ffmpeg"}, "2": {"asr"}, "3": {"matte", "ffmpeg"}, "4": {"ffmpeg"}}.get(c, set())

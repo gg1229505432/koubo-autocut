@@ -105,7 +105,7 @@ def documents(data, target):
             enable_adjust=True, enable_color_curves=True, enable_lut=True, enable_color_wheels=True,
             enable_smart_color_adjust=False, enable_color_match_adjust=False, enable_color_correct_adjust=False)
         track_list[item["lane"]]["segments"].append(segment)
-    config = dict(maintrack_adsorb=True, video_mute=False, material_save_mode=0,
+    config = dict(maintrack_adsorb=data.get("maintrack_adsorb", True), video_mute=False, material_save_mode=0,
         adjust_max_index=1, combination_max_index=1, original_sound_last_index=1, record_audio_last_index=1,
         extract_audio_last_index=1, sticker_max_index=1, export_range=None, attachment_info=[],
         multi_language_current="none", multi_language_main="none", multi_language_mode="none",
@@ -430,6 +430,11 @@ def cover(path, at):
         return b""
 
 
+def file_signature(p):
+    s = p.stat()
+    return s.st_size, s.st_mtime_ns, s.st_ino
+
+
 def copy_exact(src, dest, size):
     with dest.open("xb") as out:
         while size:
@@ -469,7 +474,18 @@ def build(data, root, publish, stream):
         folder = stage / "Resources"
         folder.mkdir(parents=True)
         for p, info in data["media"].items():
-            copy_exact(stream, folder / p.name, info["size"])
+            dest = folder / p.name
+            if p not in data.get("local_files", {}):
+                copy_exact(stream, dest, info["size"])
+                continue
+            # 排片素材来自本机目录，口播原片仍从浏览器按清单顺序读取。
+            src, signature = data["local_files"][p]
+            if src.is_symlink() or file_signature(src) != signature:
+                raise ValueError(f"素材已变化，请重新选择「{p.name}」")
+            with src.open("rb") as video:
+                copy_exact(video, dest, info["size"])
+            if file_signature(src) != signature:
+                raise ValueError(f"复制时素材发生变化，请重新选择「{p.name}」")
         first = data["clips"][0]
         pic = cover(folder / first["path"].name, first["source"])
         if pic:
@@ -497,17 +513,38 @@ def build(data, root, publish, stream):
                     raise
                 raise ValueError(f"首页索引有变化，未覆盖。独立草稿已保留在 {target}，请先检查。")
     return dict(name=target.name, path=str(target), published=publish, count=len(data["clips"]),
-                duration=data["duration"], backup=backup, subtitles=bool(data["srt"]), markCount=len(data["notes"]))
+                duration=data["duration"], tracks=data["tracks"], backup=backup, subtitles=bool(data["srt"]), markCount=len(data["notes"]))
 
 
-def process(action, headers, stream):
-    size = int(headers.get("Content-Length", "0"))
+def prepare_export(data, root, publish):
+    """两个页面共用的导出队列，调用方持有导出锁。"""
     now = time.monotonic()
     for key in list(_PENDING):
         if _PENDING[key][0] < now:
             del _PENDING[key]
+    if len(_PENDING) >= 8:
+        raise ValueError("等待写入的草稿过多，请稍后重试。")
+    check_target(root, publish, data["size"])
+    token = secrets.token_urlsafe(24)
+    _PENDING[token] = (now+300, data, root, publish)
+    return {"token": token, "markCount": len(data["notes"])}
+
+
+def export_timeline(data, root, publish):
+    if not _LOCK.acquire(blocking=False):
+        raise ValueError("另一个草稿正在导出，请稍后再试。")
+    try:
+        if data["upload_size"]:
+            return prepare_export(data, root, publish)
+        return build(data, root, publish, None)
+    finally:
+        _LOCK.release()
+
+
+def process(action, headers, stream):
+    size = int(headers.get("Content-Length", "0"))
     if action == "prepare":
-        if not 0 < size <= _MANIFEST_MAX or len(_PENDING) >= 8:
+        if not 0 < size <= _MANIFEST_MAX:
             raise ValueError("清单过大或有太多请求，请稍后重试。")
         body = json.loads(stream.read(size))
         data = plan(body)
@@ -519,16 +556,13 @@ def process(action, headers, stream):
         else:
             raise ValueError("请选择导出位置。")
         publish = mode != "folder"
-        check_target(root, publish, data["size"])
-        token = secrets.token_urlsafe(24)
-        _PENDING[token] = (time.monotonic()+300, data, root, publish)
-        return {"token": token, "markCount": len(data["notes"])}
+        return prepare_export(data, root, publish)
     if action == "write":
         job = _PENDING.pop(headers.get("X-Koubo-Token", ""), None)
-        if not job:
+        if not job or job[0] < time.monotonic():
             raise ValueError("导出请求已过期，请重新导出。")
         _, data, root, publish = job
-        if size != data["size"]:
+        if size != data.get("upload_size", data["size"]):
             raise ValueError("视频文件大小与清单不一致。")
         return build(data, root, publish, stream)
     raise ValueError("未知导出操作。")
