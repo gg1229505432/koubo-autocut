@@ -231,6 +231,10 @@ tbody tr.selected{background:var(--wash)}
 .handoff strong{overflow-wrap:anywhere}
 .handoff button{flex:none}
 #cutHint{margin-top:4px}
+.aiBox{display:grid;gap:8px}
+.aiBox button{flex:1;padding:10px}
+#aiHint.bad{color:var(--danger);white-space:pre-line;overflow-wrap:anywhere}
+#promptGuide .spread{flex-wrap:wrap}
 @media(max-width:750px){
   header .wrap.spread,.handoff{flex-wrap:wrap}
   header .wrap.spread{height:auto;padding-block:10px}
@@ -262,6 +266,12 @@ tbody tr.selected{background:var(--wash)}
 <hr>
 <div class="spread"><h2><i data-i="code"></i>插入时间表</h2><button id="import"><i data-i="import"></i>导入 JSON</button></div>
 <input hidden id="jsonFile" type="file" accept=".json,application/json">
+<div class="aiBox">
+<div class="row"><button id="aiClaude" class="primary">Claude 排片</button><button id="aiGpt" class="primary">GPT 排片</button></div>
+<input id="aiNote" maxlength="1000" placeholder="补充要求（可不填），如：讲到结果时放代码演示" aria-label="给 AI 的补充要求">
+<div class="hint" id="aiHint">看字幕和文件名自动填好下面的时间表。只发送文件名、视频参数和所选字幕，不上传视频。</div>
+<div class="row" id="aiFix" hidden><button id="aiLogin"></button><button id="aiManual">改用网页版</button></div>
+</div>
 <div class="edit">
 <div class="spread"><span id="jsonName">timeline.json</span><select id="unit" aria-label="纯数字时间单位"><option value="s">单位 · 秒</option><option value="ms">单位 · 毫秒</option></select></div>
 <textarea spellcheck="false" id="raw" aria-label="粘贴时间表 JSON" placeholder='{
@@ -271,7 +281,7 @@ tbody tr.selected{background:var(--wash)}
 }'></textarea>
 </div>
 <div id="tips" class="hint">文件名包含扩展名，时间从整条视频的起点算起。用数组可以多次插入同一段素材。</div>
-<div class="spread" id="promptActions"><button id="showPrompt" class="flat">生成 Prompt 示例</button><button id="example" class="flat">填入示例</button><button id="saveJSON" class="flat"><i data-i="down"></i>保存 JSON</button></div>
+<div class="spread" id="promptActions"><button id="showPrompt" class="flat">查看提示词</button><button id="example" class="flat">填入示例</button><button id="saveJSON" class="flat"><i data-i="down"></i>保存 JSON</button></div>
 </section>
 <div class="right">
 <section class="screen">
@@ -310,14 +320,14 @@ tbody tr.selected{background:var(--wash)}
 <li id="prepareSub"><strong>SRT 字幕</strong>　使用与主视频剪辑、语速同步的字幕。</li>
 <li><strong>特效视频</strong>　放入本期用到的排行榜、进度条等全局特效，以及按口播插入的局部特效。用文件名说明内容。</li>
 </ol>
-<p class="hint">选好文件夹后，再点「生成 Prompt 示例」即可复制提示词。</p>
+<p class="hint">选好文件夹后，再点「Claude 排片」或「GPT 排片」，也可以查看提示词自己复制。</p>
 <div class="spread"><button id="laterPrepare" class="flat">稍后再选</button><button id="choosePrepare" class="primary">选择素材文件夹</button></div>
 </dialog>
 <dialog id="promptGuide" aria-labelledby="promptHeading">
-<div class="spread"><h2 id="promptHeading">生成排片时间表 · Prompt 示例</h2><button id="closePrompt" aria-label="关闭提示词"><i data-i="x"></i></button></div>
-<p>核对文件名和字幕后，复制给网页版 AI。将返回的 JSON 粘贴到「插入时间表」，单位选秒。</p>
+<div class="spread"><h2 id="promptHeading">排片提示词</h2><button id="closePrompt" aria-label="关闭提示词"><i data-i="x"></i></button></div>
+<p id="promptIntro"></p>
 <textarea id="promptText" aria-label="排片提示词" spellcheck="false" readonly></textarea>
-<div class="spread"><span id="copyStatus" role="status"></span><button id="copyPrompt" class="primary">复制提示词</button></div>
+<div class="spread"><span id="copyStatus" role="status"></span><div class="row"><button id="openClaude">复制并打开 Claude</button><button id="openGpt">复制并打开 ChatGPT</button><button id="copyPrompt" class="primary">复制提示词</button></div></div>
 </dialog>
 <dialog id="guide"><div class="spread"><h1>使用说明</h1><button id="close" aria-label="关闭"><i data-i="x"></i></button></div>
 <ol>

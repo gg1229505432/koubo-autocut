@@ -13,6 +13,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 import jianying_draft as draft
+from paipian import ai
 from jianying_draft import (DEFAULT_ROOT, EXTS, US, binary, choose_folder, dump,
                             file_signature, get_index, norm, safe_name, uid)
 
@@ -213,7 +214,7 @@ def plan(config, files, cut=None):
     return dict(name=name, canvas=CANVAS[ratio], fps=fps, clips=clips, media=sources,
                 local_files={p: (p, signatures[p]) for p in media}, preview=preview,
                 tracks=len(ends), duration=max(ends), size=sum(m["size"] for m in sources.values()),
-                upload_size=base["size"] if base else 0, maintrack_adsorb=False,
+                upload_size=base["size"] if base else 0, maintrack_adsorb=False, free_layers=True,
                 notes=base["notes"] if base else [], srt=base["srt"] if base else "")
 
 
@@ -303,7 +304,12 @@ class Session:
     def dispatch(self, route, req):
         if route == "/status":
             return dict(dest=str(self.destination), standalone=self.standalone,
-                        probe=bool(binary("ffprobe")), default=str(DEFAULT_ROOT))
+                        probe=bool(binary("ffprobe")), default=str(DEFAULT_ROOT), ai=True)
+        if route == "/ai/status":
+            return ai.status()
+        if route == "/ai/login":
+            ai.open_login(req.get("provider"))
+            return dict(ok=True)
         if route == "/folder":
             folder = choose_folder("请选择视频所在文件夹（只读取当前层的视频）")
             files = scan(folder)
@@ -339,6 +345,17 @@ class Session:
                     return dict(name=name, error=str(e))
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 return dict(items=list(pool.map(get, names)))
+        if route == "/ai/run":
+            reply = ai.ask(req.get("provider"), req.get("prompt"))
+            table = ai.extract(reply)
+            if table:
+                # 与导入 JSON 用同一套检查，错误的时间表不会填进页面。
+                events = parse_map(table, "s", req.get("main") or "")
+                known = set(self.files) | {norm(req.get("main") or "")}
+                extra = list(dict.fromkeys(n for _, n, _ in events if norm(n) not in known))
+                if extra:
+                    raise ValueError("AI 写了不存在的文件：" + "、".join(extra[:5]) + "。请再试一次")
+            return dict(table=table, reply="" if table else reply[:4000])
         if route == "/suggest":
             return suggest_names(req["missing"], [p.name for p in self.files.values() if p.name not in req["used"]])
         if route == "/build":

@@ -9,6 +9,7 @@
   GET  /api/asr                → {"ok": true/false}  本机能不能识别字幕
   POST /api/transcribe?name=x  → 请求体是视频文件，返回 {"srt": "...", "n": 句数, "words": 每个词的时间}
   POST /api/cancel             → 停止正在进行的识别
+  POST /api/review/run         → 让 Claude 或 GPT 通读逐字稿，返回要改的行；/api/review/proof 校对字幕错字
 识别在单独的进程里跑：点"停止识别"、关掉网页，都会立刻把它停掉。
 
 人物抠像（把剪好的成片变成背景透明的视频，见 matte.py）：
@@ -266,6 +267,9 @@ class H(SimpleHTTPRequestHandler):
         if u.path.startswith("/api/paipian/"):
             from paipian import api
             return api.handle(self, u.path[len("/api/paipian"):], PORT)
+        if u.path.startswith("/api/review/"):
+            import review
+            return review.handle(self, u.path[len("/api/review"):], PORT)
         if u.path in ("/api/jianying/prepare", "/api/jianying/write"):
             import jianying_draft
             return jianying_draft.handle(self, u.path, PORT)

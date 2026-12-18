@@ -568,7 +568,8 @@ def to_pieces(segs, S, env, cfg):
     return out
 
 
-def plan(segs, env, cfg):
+def plan(segs, env, cfg, edit=None):
+    """edit(S)：规则判完以后再改一遍（AI 复查），改完才下刀"""
     S = _stream(segs)
     drop_mic_checks(S)
     _pauses(S, env, db_of(cfg, env))
@@ -580,4 +581,6 @@ def plan(segs, env, cfg):
     find_line_retakes(S, cfg)
     drop_orphan_tails(S, cfg)
     tidy_edges(S)
+    if edit:
+        edit(S)
     return to_pieces(segs, S, env, cfg)

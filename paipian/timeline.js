@@ -460,32 +460,80 @@ $('choosePrepare').onclick=()=>{
   $('prepareMedia').close();
   $('picker').click()
 };
-$('showPrompt').onclick=()=>{
+const INTRO='核对文件名和字幕后，复制给网页版 AI。将返回的 JSON 粘贴到「插入时间表」，单位选秒。';
+const AI={claude:{name:'Claude',url:'https://claude.ai/new'},gpt:{name:'GPT',url:'https://chatgpt.com/'}};
+const aiHint=$('aiHint').textContent;
+let aiState=null,aiTable='',outdated=false;
+function aiMessage(text='',bad=false){$('aiFix').hidden=true;$('aiHint').classList.toggle('bad',bad);set('aiHint',text||aiHint)}
+// 素材没选好时先引导选择，返回 false。
+function mediaReady(){
   if($('picker').disabled){
     notice('请确认本地服务已启动并已安装 ffmpeg。');
-    return
+    return false
   }
   if(!folderData){
     $('prepareMain').hidden=!!cut;
     $('prepareSub').hidden=!!cut?.srt;
     set('prepareInfo',cut?'已带入口播剪辑，请在同一层准备以下素材。':'把以下文件放在同一个文件夹的第一层，工具只读取这一层。');
     $('prepareMedia').showModal();
-    return
+    return false
   }
-  return task('正在整理文件清单、视频参数和字幕…',async()=>{
-    const key=directoryKey;
-    const items=inventoryWithCut((await post('/inventory')).items);
-    if(key!==directoryKey)return;
-    const subtitle=$('subtitle').value;
-    const chosen=items.find(i=>i.kind==='字幕'&&i.name===subtitle);
-    if(subtitle&&!chosen)throw Error('所选字幕已移动，请重新选择素材文件夹');
-    if(chosen&&!subtitleEnd(chosen.text))throw Error(chosen.error||'所选 SRT 缺少有效时间轴，请更换字幕');
-    $('promptText').value=schedulePrompt(items,$('mainVideo').value,subtitle);
-    const count=chosen?1:0;
-    set('copyStatus',items.length+' 项 · '+count+' 份字幕正文');
-    $('promptGuide').showModal()
-  })
+  return true
+}
+async function buildPrompt(){
+  const key=directoryKey;
+  const items=inventoryWithCut((await post('/inventory')).items);
+  if(key!==directoryKey)throw Error('素材文件夹已更换，请重试');
+  const subtitle=$('subtitle').value;
+  const chosen=items.find(i=>i.kind==='字幕'&&i.name===subtitle);
+  if(subtitle&&!chosen)throw Error('所选字幕已移动，请重新选择素材文件夹');
+  if(chosen&&!subtitleEnd(chosen.text))throw Error(chosen.error||'所选 SRT 缺少有效时间轴，请更换字幕');
+  const extra=$('aiNote').value.trim();
+  return {text:schedulePrompt(items,$('mainVideo').value,subtitle)+(extra?(aiTable&&$('raw').value.trim()?'\n\n【当前时间表】\n'+$('raw').value.trim()+'\n在它的基础上按补充要求调整，其余保持不变，仍返回完整 JSON。':'')+'\n\n【我的补充要求】\n'+extra:''),
+    info:items.length+' 项 · '+(chosen?1:0)+' 份字幕正文',captions:!!chosen}
+}
+function openPrompt(p,intro=INTRO){
+  $('promptText').value=p.text;set('copyStatus',p.info);set('promptIntro',intro);$('promptGuide').showModal()
+}
+$('showPrompt').onclick=()=>{
+  if(mediaReady())return task('正在整理文件清单、视频参数和字幕…',async()=>openPrompt(await buildPrompt()))
 };
+async function askAI(provider){
+  const {name}=AI[provider];
+  aiMessage();
+  if(outdated)return aiMessage('正在运行的还是更新前的程序。请先保存当前剪辑，关掉它的终端窗口，再双击「启动网页版」。',true);
+  if(!mediaReady())return;
+  const current=$('raw').value.trim();
+  if(current&&current!==aiTable&&!confirm('用 '+name+' 生成的结果替换当前时间表？'))return;
+  let clock;
+  try{
+    busy('正在整理素材清单和字幕…');
+    const p=await buildPrompt();
+    if(!p.captions)throw Error('AI 需要字幕才知道每句话在第几秒。请先选择 SRT 字幕。');
+    if(!aiState?.[provider]?.ready)aiState=await post('/ai/status');
+    if(!aiState[provider].ready){
+      const s=aiState[provider],who=provider==='claude'?'Claude':'ChatGPT';
+      aiMessage(s.reason+'。'+(s.installed?'登录一次就行，不用密钥。':''),true);
+      $('aiFix').hidden=false;$('aiLogin').hidden=!s.installed;set('aiLogin','登录 '+who);
+      $('aiLogin').onclick=()=>post('/ai/login',{provider}).then(()=>aiMessage('已打开终端窗口，按提示在浏览器里同意。完成后回到这里，再点一次「'+name+' 排片」。')).catch(e=>aiMessage(e.message,true));
+      $('aiManual').onclick=()=>openPrompt(p);
+      return
+    }
+    const begin=Date.now();
+    const tick=()=>busy(name+' 正在看字幕排片，通常需要几十秒…  '+Math.round((Date.now()-begin)/1000)+' 秒');
+    tick();clock=setInterval(tick,1000);
+    const r=await post('/ai/run',{provider,prompt:p.text,main:$('mainVideo').value});
+    if(!r.table){aiMessage(name+' 没有直接排片，它说：\n'+r.reply+'\n\n可以在上面的「补充要求」里回答，再点一次。',true);return}
+    aiTable=JSON.stringify(JSON.parse(r.table),null,2);
+    $('raw').value=aiTable;$('unit').value='s';set('jsonName',name+' 排片.json');
+    aiMessage(name+' 已填好时间表，请在右侧核对时间。想调整就写补充要求再点一次，也可以直接改数字。');
+    await refresh()
+  }catch(e){aiMessage(e.message,true)}finally{clearInterval(clock);busy('')}
+}
+$('aiClaude').onclick=()=>askAI('claude');
+$('aiGpt').onclick=()=>askAI('gpt');
+$('openClaude').onclick=()=>{$('copyPrompt').onclick();window.open(AI.claude.url,'_blank','noopener')};
+$('openGpt').onclick=()=>{$('copyPrompt').onclick();window.open(AI.gpt.url,'_blank','noopener')};
 $('closePrompt').onclick=()=>$('promptGuide').close();
 $('copyPrompt').onclick=async()=>{
   const field=$('promptText');
@@ -543,6 +591,7 @@ $('picker').disabled=true;
 post('/status').then(d=>{
   token=d.session;
   applyDest(d);
+  outdated=!d.ai;
   $('picker').disabled=!d.probe;
   if(!d.probe){
     set('pickLabel','需要安装 ffmpeg');

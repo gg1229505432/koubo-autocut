@@ -62,6 +62,7 @@ def documents(data, target):
     platform_info = dict(os="windows" if WIN else "mac", app_id=3704, app_source="lv",
                          app_version="5.9.0", os_version=platform.mac_ver()[0] if MAC else "")
     width, height = data["canvas"]
+    free_layers = data.get("free_layers", False)
     track_list = [dict(id=uid(), type="video", attribute=0, flag=0, is_default_name=False,
                        name="主轨道" if i == 0 else f"视频 {i+1}", segments=[])
                   for i in range(data["tracks"])]
@@ -91,6 +92,8 @@ def documents(data, target):
             item_source=1, md5="", roughcut_time_range=dict(start=-1, duration=-1),
             sub_time_range=dict(start=-1, duration=-1)))
     for order, item in enumerate(data["clips"]):
+        # 排片按轨道定层级，晚插入的片段复用低轨时仍在高轨下方。
+        lane = item["lane"]
         speed_id = uid()
         mats["speeds"].append(dict(id=speed_id, type="speed", mode=0, speed=1.0, curve_speed=None))
         transform = dict(alpha=1.0, rotation=0.0, scale=dict(x=1.0, y=1.0),
@@ -98,13 +101,14 @@ def documents(data, target):
         segment = dict(id=uid(), material_id=local_ids[item["path"]], extra_material_refs=[speed_id],
             target_timerange=dict(start=item["start"], duration=item["duration"]),
             source_timerange=dict(start=item["source"], duration=item["duration"]),
-            render_index=order, track_render_index=0, track_attribute=0, volume=item["volume"],
+            render_index=lane if free_layers else order, track_render_index=lane if free_layers else 0,
+            track_attribute=0, volume=item["volume"],
             last_nonzero_volume=1.0, speed=1.0, reverse=False, visible=True, is_tone_modify=False,
             clip=transform, uniform_scale=dict(on=True, value=1.0),
             hdr_settings=dict(intensity=1.0, mode=1, nits=1000), common_keyframes=[], keyframe_refs=[],
             enable_adjust=True, enable_color_curves=True, enable_lut=True, enable_color_wheels=True,
             enable_smart_color_adjust=False, enable_color_match_adjust=False, enable_color_correct_adjust=False)
-        track_list[item["lane"]]["segments"].append(segment)
+        track_list[lane]["segments"].append(segment)
     config = dict(maintrack_adsorb=data.get("maintrack_adsorb", True), video_mute=False, material_save_mode=0,
         adjust_max_index=1, combination_max_index=1, original_sound_last_index=1, record_audio_last_index=1,
         extract_audio_last_index=1, sticker_max_index=1, export_range=None, attachment_info=[],
@@ -116,7 +120,7 @@ def documents(data, target):
         canvas_config=dict(width=width, height=height, ratio="original"),
         materials=mats, tracks=track_list, config=config, platform=platform_info, last_modified_platform=platform_info,
         version=360000, new_version="110.0.0", color_space=0, create_time=0, update_time=0,
-        free_render_index_mode_on=False, render_index_track_mode_on=False, group_container=None,
+        free_render_index_mode_on=free_layers, render_index_track_mode_on=free_layers, group_container=None,
         keyframe_graph_list=[], keyframes={k: [] for k in "adjusts audios effects filters handwrites stickers texts videos".split()},
         mutable_config=None, cover=None, retouch_cover=None, relationships=[], extra_info=None,
         static_cover_image_path="", source="default", time_marks=timeline_notes(data))

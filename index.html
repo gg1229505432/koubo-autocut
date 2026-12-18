@@ -80,6 +80,9 @@ header p{margin:0;color:var(--mute);max-width:68ch}
 #jtxt{display:block;width:100%;box-sizing:border-box;height:260px;font:13px/1.5 ui-monospace,Menlo,monospace;border:2px dashed var(--line);border-radius:4px;padding:10px;background:var(--soft);color:var(--ink);resize:vertical}#jtxt.over{border-color:var(--ink)}
 .msg .jch .lk{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;color:inherit;font:inherit;min-height:28px}
 .jerr{color:var(--red);font-size:14px;min-height:1.5em;margin:8px 0}.jb{display:flex;gap:10px;flex-wrap:wrap}
+.rev{display:inline-flex}.rev .lk{background:none;border:0;padding:0 4px 0 12px;text-decoration:underline;cursor:pointer;color:inherit;font:inherit;white-space:nowrap}
+.scriptBox{margin:12px 0}.scriptBox label{display:block;font-size:13px;margin-bottom:6px}.scriptBox textarea{width:100%;box-sizing:border-box;border:1px solid var(--edge,var(--ink));border-radius:8px;background:var(--surface,var(--bg));color:inherit;padding:10px;font:inherit;line-height:1.6;resize:vertical}
+.rev .btn{border-radius:4px 0 0 4px}.rev select{min-height:44px;border:2px solid var(--ink);border-left:0;border-radius:0 4px 4px 0;background:var(--bg);color:var(--ink);padding:0 8px;font-weight:600;cursor:pointer}
 .btn.red{background:var(--red);border-color:var(--red);color:#fff}
 .btn:disabled{opacity:.35;cursor:not-allowed}
 .under{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute)}
@@ -203,6 +206,7 @@ header p{margin:0;color:var(--mute);max-width:68ch}
       <button class="btn red" id="asrStop" hidden>■ 停止识别</button>
       <button class="btn red" id="mStop" hidden>■ 停止抠像</button>
       <button class="btn pri" id="bPrev" disabled>▶ 预览成片</button>
+      <span class="rev" id="revBox" hidden><button class="btn pri" id="bRev" disabled title="让 AI 通读一遍逐字稿：把误删的排比句放回来，删掉没删干净的残句，再改掉字幕里的错字">AI 复查</button><select id="revEng" aria-label="用哪个 AI"><option value="gpt">GPT</option><option value="claude">Claude</option></select><button type="button" class="lk" id="bScript" aria-expanded="false" aria-controls="scriptBox">加稿子</button></span>
       <button type="button" class="btn pri" id="bLayout" disabled>下一步：特效排片</button>
       <button type="button" class="btn pri" id="bDraft" disabled>导出剪映草稿</button>
       <dialog id="draftBox" aria-labelledby="draftTitle">
@@ -254,6 +258,7 @@ header p{margin:0;color:var(--mute);max-width:68ch}
         <div class="jb"><button class="btn pri" id="jOk">套用</button><button class="btn" id="jFile">选文件…</button><button class="btn" id="jCancel">取消</button></div>
       </dialog>
     </div>
+    <div id="scriptBox" class="scriptBox" hidden><label for="scriptText">录之前写的稿子，整篇贴进来。「AI 复查」时一起发给 AI：听错的字照稿子改，重说也判断得更准。临场改过词没关系，说了但稿子里没有的话会照样留着</label><textarea id="scriptText" rows="6" spellcheck="false"></textarea></div>
     <div class="prog" id="prog" hidden><i id="progI"></i></div>
     <div class="msg" id="msg">先放入视频和 SRT 字幕。没有字幕可以放好视频后点「本机识别字幕」；也可以用剪映：文本 → 智能字幕 → 识别字幕，导出 SRT 一起拖进来。</div>
 
@@ -338,6 +343,7 @@ main.band{margin-top:clamp(16px,2.2vw,30px)}
 .chip{background:var(--surface);color:var(--detail);border-color:var(--edge)}
 .chip.ok{background:var(--positive-bg);color:var(--positive);border-color:var(--positive-line)}
 .btn,.cl .mv,.zb,.st,.f select{border-radius:9px;border:1px solid var(--edge);background:var(--surface);color:var(--text)}
+.rev .btn{border-radius:9px 0 0 9px}.rev select{border-radius:0 9px 9px 0;border:1px solid var(--edge);border-left:0;background:var(--surface);color:var(--text)}
 .btn:not(:disabled):hover,.cl .mv:not(:disabled):hover,.zb:not(:disabled):hover{
   background:var(--wash);border-color:var(--dash);color:var(--accent)}
 .btn.pri,#bExp,#bSave,#bMSave,#sampleBtn{color:var(--on-action);background:var(--action);border-color:var(--action);box-shadow:0 2px 5px #27156b16}
@@ -933,8 +939,8 @@ function render(){
     for(const s of g)h+=`<div class="seg${s.keep?'':' del'}" style="left:${P(s.start)};width:${P(Math.max(s.end-s.start,D*0.002))}"></div>`;
     for(const [a,z] of S.quietCuts)h+='<div class="quiet-cut" style="left:'+P(a)+';width:'+P(z-a)+'"></div>';
     tl.insertAdjacentHTML('afterbegin',h)}
-  for(const id of['bPrev','bLayout','bDraft','bExp','bSub','bCmd','bJsonOut','bAi'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
-  if(onlyAudio())for(const id of ['bSub','bAi','bJsonOut'])$(id).disabled=true;
+  for(const id of['bPrev','bLayout','bDraft','bExp','bSub','bCmd','bJsonOut','bAi','bRev'])$(id).disabled=!ready||S.busy||S.asrBusy||!S.blocks.length;
+  if(onlyAudio())for(const id of ['bSub','bAi','bJsonOut','bRev'])$(id).disabled=true;
   $('bJsonIn').disabled=!S.clips.length||S.busy||S.asrBusy;   // 放好视频就能导入已经剪好的 JSON，不用先有字幕
   $('monitor').classList.toggle('ready',!!ready);
   $('monitorBar').hidden=!ready;
@@ -958,7 +964,7 @@ function recompute(){
   }
   render();
   if(S.pendingJson&&S.X.length){const j=S.pendingJson;S.pendingJson=null;applyJson(j)}}
-function dirty(){S.cov.clear();S.covJ.clear();S.jsonNote='';S.hist=[];clearSel();zoom=1;$('tl').style.width='';$('zLbl').textContent='1×';$('zOut').disabled=true;$('zIn').disabled=false;S.out=null;$('bSave').hidden=true}
+function dirty(){S.fix=null;S.cov.clear();S.covJ.clear();S.jsonNote='';S.hist=[];clearSel();zoom=1;$('tl').style.width='';$('zLbl').textContent='1×';$('zOut').disabled=true;$('zIn').disabled=false;S.out=null;$('bSave').hidden=true}
 
 /* ---------- 读取文件 ---------- */
 const isVid=f=>/^video\//.test(f.type)||/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(f.name);
@@ -1531,7 +1537,31 @@ $('mStop').onclick=()=>{S.mStop=true;mCancel();msg('正在停止抠像…')};
 $('bMSave').onclick=mSave;
 addEventListener('pagehide',()=>{if(S.mBusy||S.mj)navigator.sendBeacon('/api/matte/cancel')});   // 关掉网页：别让它在后台白跑，抠好没下载的临时文件也删掉（已经在下载的不受影响）
 function outT(t){let off=0;for(const b of S.blocks){if(t<b.cs)return off;if(t<=b.ce)return off+t-b.cs;off+=b.ce-b.cs}return off}
-function newSrt(){const L=[];let n=1;for(const s of S.segs){if(!s.keep)continue;const a=outT(s.start),z=outT(s.end);if(z-a<0.05)continue;L.push(`${n++}\n${fmtTs(a)} --> ${fmtTs(z)}\n${s.text}\n`)}return L.join('\n')}
+/* AI 校对过的字幕：S.fix 里是 原文 → 改好并断成短句的文字（短句之间用 / 隔开）。剪辑变了、文字对不上时自动用回原文 */
+function cuesOf(s){
+  const fixed=S.fix&&S.fix.get(s.text.trim()),ct=s.ct||[],n=ct.length;
+  const parts=fixed?fixed.split('/').filter(p=>[...p].some(isAN)):[];
+  if(!parts.length)return [[s.start,s.end,s.text]];
+  if(parts.length<2||n<2)return [[s.start,s.end,parts.join('')]];
+  const tok=t=>[...t].filter(isAN).map(charTok),a=tok(s.text),b=tok(parts.join('')),pr=lcsPairs(b,a);
+  // 改好以后的第 k 个字，对应原文第几个字：没改的字直接对上，改过的按比例
+  const at=k=>{let p=[-1,-1],q=[b.length,n];for(const x of pr){if(x[0]<k)p=x;else{q=x;break}}
+    return q[0]===k?q[1]:Math.round(p[1]+1+(q[1]-p[1]-1)*(k-p[0]-1)/(q[0]-p[0]-1||1))};
+  const ix=[0];let k=0;for(const p of parts.slice(0,-1)){k+=[...p].filter(isAN).length;ix.push(at(k))}ix.push(n);
+  const out=[];let hold='';
+  parts.forEach((p,j)=>{if(ix[j+1]<=ix[j]){hold+=p;return}out.push([ct[ix[j]][0],ct[ix[j+1]-1][1],hold+p]);hold=''});
+  if(!out.length)return [[s.start,s.end,parts.join('')]];
+  if(hold)out[out.length-1][2]+=hold;
+  for(let j=1;j<out.length;j++)if(out[j][0]-out[j-1][1]<0.3)out[j-1][1]=out[j][0];   // 挨着说的不闪
+  out[0][0]=s.start;out[out.length-1][1]=s.end;return out}
+/* 连着说、没停顿的几行并成一行再校对，免得识别时在词中间断开的地方留在字幕里 */
+function joined(){const o=[];let open=false;
+  for(const s of S.segs){if(!s.keep){open=false;continue}const p=o[o.length-1],ct=s.ct||[];
+    if(open&&p.clip===s.clip&&p.ct.length&&ct.length&&ct[0][0]-p.ct[p.ct.length-1][1]<0.12&&p.ct.length+ct.length<=60){
+      p.text+=(/[\x00-\x7f]$/.test(p.text)&&/^[\x00-\x7f]/.test(s.text)?' ':'')+s.text;p.ct=p.ct.concat(ct);p.end=s.end}
+    else o.push({...s,ct});open=true}
+  return o}
+function newSrt(){const L=[];let n=1;for(const s of S.fix?joined():S.segs){if(!s.keep)continue;for(const[st,en,text]of cuesOf(s)){const a=outT(st),z=outT(en);if(z-a<0.05)continue;L.push(`${n++}\n${fmtTs(a)} --> ${fmtTs(z)}\n${text}\n`)}}return L.join('\n')}
 function report(){const out=S.blocks.reduce((a,b)=>a+b.ce-b.cs,0),multi=S.clips.length>1,C=S.clips;
   return[`原字幕 ${S.segs.length} 句，保留 ${S.segs.filter(s=>s.keep).length} 句，成片约 ${out.toFixed(1)} 秒，共 ${S.blocks.length} 段拼接。`+(S.nShort?`剪去 ${S.nShort} 处静音，共 ${S.quietSaved.toFixed(2)} 秒。`:'')+(S.tl?`\n${S.tl}。`:''),
     ...(multi?['','视频片段（按此顺序拼接）：',...C.map((c,i)=>`  片段${i+1}  ${c.name}  ${c.dur.toFixed(1)} 秒`)]:[]),'',
@@ -1695,6 +1725,49 @@ $('pickJson').onchange=async()=>{const f=$('pickJson').files[0];$('pickJson').va
 $('bAi').onclick=async()=>{const t=AI_PROMPT+'\n```json\n'+keepJson(false)+'```\n',n=linesOf().size;
   try{await navigator.clipboard.writeText(t);msg(`已复制：剪辑提示词 + 这条视频的 ${n} 行字幕。粘贴给 ChatGPT / Claude 等 AI，把它回复的 JSON 复制下来，回到这个页面按 ⌘V（或存成 .json 拖进来）就会套用。`)}
   catch(e){save(base()+'_AI剪辑提示词.txt',t)}};
+/* ---------- AI 复查：本机的 Claude / ChatGPT 账号通读逐字稿，只发文字 ---------- */
+const revPost=async(p,body)=>{const r=await fetch('/api/review'+p,{method:'POST',headers:{'Content-Type':'application/json','X-Koubo-Review':'1'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'没有连上本机服务，重新打开「启动网页版」再试');return j};
+let revState=null;
+const revName=p=>p==='claude'?'Claude':'GPT';
+if(location.protocol.startsWith('http'))revPost('/status',{}).then(j=>{revState=j.engines;let e=j.engine;try{e=localStorage.getItem('reviewEngine')||e}catch{}
+  $('revEng').value=e==='claude'?'claude':'gpt';$('revBox').hidden=false}).catch(()=>{});
+/* 录之前写的稿子：有它，哪遍说完整了、听错的字原来是什么就不用猜 */
+const scriptText=()=>$('scriptText').value.trim();
+const drawScript=()=>{const n=scriptText().length;$('bScript').textContent=n?`稿子 ${n} 字`:'加稿子'};
+$('bScript').onclick=()=>{const on=$('scriptBox').hidden;$('scriptBox').hidden=!on;$('bScript').setAttribute('aria-expanded',on);if(on)$('scriptText').focus()};
+$('scriptText').oninput=drawScript;
+$('revEng').onchange=()=>{try{localStorage.setItem('reviewEngine',$('revEng').value)}catch{}};
+$('bRev').onclick=async()=>{
+  const provider=$('revEng').value,name=revName(provider);let clock;
+  if(!revState?.[provider]?.ready)try{revState=(await revPost('/status',{})).engines}catch(e){return msg(e.message,true)}
+  if(!revState[provider].ready){const s=revState[provider];msg(s.reason+'。'+(s.installed?'登录一次就行，不用密钥。':''),true);
+    if(s.installed){$('msg').insertAdjacentHTML('beforeend',' <span class="jch"><button class="lk" id="revLogin">打开登录窗口</button></span>');
+      $('revLogin').onclick=()=>revPost('/login',{provider}).then(()=>msg('已打开终端窗口，按提示在浏览器里同意。完成后回来再点一次「AI 复查」。')).catch(e=>msg(e.message,true))}
+    return}
+  stopPreview();v.pause();S.busy=true;render();
+  const t0=Date.now(),wait=w=>{clearInterval(clock);const f=()=>msg(`${name} ${w}… ${Math.round((Date.now()-t0)/1000)} 秒`);f();clock=setInterval(f,1000)};
+  const key=S.clips.map(c=>c.name+c.file.size).join('|'),same=()=>key===S.clips.map(c=>c.name+c.file.size).join('|');
+  try{
+    wait('正在通读逐字稿，一般 20 秒左右');
+    const lines=[...linesOf()].map(([si,xs])=>({i:si+1,t:xs[0].t0,e:xs[xs.length-1].t1,text:xs.map(x=>x.c).join(''),keep:xs.filter(x=>x.keep).map(x=>x.c).join('')}));
+    const r=await revPost('/run',{provider,lines,script:scriptText()});
+    if(!same())return;
+    S.busy=false;
+    if(r.lines.length){if(!applyJson({lines:r.lines}))return}else render();
+    const note=r.lines.length?$('msg').innerHTML:'';
+    S.busy=true;render();wait('正在改错字、断短句');
+    const kept=joined().map(s=>s.text.trim());
+    let fix={},bad='';
+    try{fix=(await revPost('/proof',{provider,texts:kept,script:scriptText()})).fix}catch(e){bad=e.message}
+    if(!same())return;
+    S.fix=new Map(Object.entries(fix));S.busy=false;clearInterval(clock);render();
+    const typo=[...S.fix].map(([a,b])=>[a,b.replace(/\//g,'')]).filter(([a,b])=>a.replace(/\s/g,'')!==b.replace(/\s/g,'')),n=typo.length,cut=[...S.fix.values()].some(t=>t.includes('/'));
+    msg(r.lines.length?'':`${name} 通读了一遍，剪辑没有要改的。`);
+    if(note)$('msg').innerHTML=note.replace('已按 JSON 设置',name+' 改了');
+    $('msg').insertAdjacentHTML('beforeend','<span class="jch"><br>'+(bad?'字幕没校对成：'+esc(bad):(cut?'字幕已断成适合竖屏的短句。':'')+(n?`改了 ${n} 行错字，导出的字幕和剪映草稿都用改好的：`+typo.slice(0,40).map(([a,b])=>`<br>${esc(a)} → <b>${esc(b)}</b>`).join('')+(n>40?`<br>…一共 ${n} 行`:''):'没有要改的错字。')+(S.fix.size?'<br><button class="lk" id="fixOff">不用这些修改</button>':''))+'</span>');
+    if(S.fix.size)$('fixOff').onclick=()=>{S.fix=null;$('fixOff').replaceWith('已改回原来的文字')};
+  }catch(e){msg(e.message,true)}finally{clearInterval(clock);if(S.busy){S.busy=false;render()}}};
 const typing=el=>!!(el&&el.closest&&(el.closest('textarea,[contenteditable],select')||el.matches('input')&&/^(|text|search|number|email|url|tel|password)$/.test(el.type)));
 document.addEventListener('paste',e=>{if(typing(e.target))return;   // 刚拖过滑块时焦点在滑块上，照样能粘贴
   const t=e.clipboardData&&e.clipboardData.getData('text');if(!t||!/"lines"\s*:|"keep"\s*:/.test(t))return;e.preventDefault();applyText(t)});

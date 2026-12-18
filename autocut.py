@@ -23,6 +23,11 @@
   python3 autocut.py 视频.mp4 [字幕.srt]       # 字幕省略时找同名 .srt，没有就本机识别
   python3 autocut.py 1.mp4 2.mp4 3.mp4 [全部.srt]   # 多段合成一条
   python3 autocut.py 视频.mp4 --dry-run        # 只出报告，不渲染
+  python3 autocut.py 视频.mp4 --review gpt     # 剪完让 AI 通读一遍：放回误删的排比句、删掉残句、改字幕错字（或 claude）
+  python3 autocut.py 视频.mp4 --review gpt --script 稿子.txt   # 有录之前写的稿子：错字照稿子改，重说也判断得更准
+  python3 autocut.py 视频.mp4 --speed 1.1      # 成片和字幕一起加速
+  python3 autocut.py 视频.mp4 --loudness -14   # 把音量统一到 -14 LUFS，压住爆音
+  python3 autocut.py 视频.mp4 --out 文件夹      # 成片放到别处，默认放在视频旁边
 参数在同目录 config.json 里改。
 """
 import json
@@ -36,6 +41,7 @@ import sys
 sys.dont_write_bytecode = True      # 不在程序文件夹里生成 __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plat  # noqa: E402
+import review  # noqa: E402
 
 plat.setup()                        # 找 ffmpeg（程序文件夹里的 bin/ 优先）、统一用 UTF-8
 
@@ -59,6 +65,9 @@ DEFAULT_CONFIG = {
     "videotoolbox_bitrate": "12M",
     "audio_bitrate": "192k",
     "output_suffix": "_剪辑",
+    "speed": 1.0,               # 成片加速几倍，字幕跟着变；1.1 = 剪映里的 1.1 倍速
+    "loudness": 0,              # 成片统一到多响（LUFS），一般填 -14；0 = 保持原片音量
+    "review": "",               # 剪完让 AI 复查："claude" / "gpt"，用本机登录的账号，只发文字；"" = 不用
 }
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".flv", ".webm"}
@@ -304,6 +313,32 @@ def probe_video(ffprobe, path):
     return w, h, fps, float(num) / float(den or 1)
 
 
+def level_filter(ffmpeg, lst, target):
+    """统一响度：先量剪好的声音有多响，轻轻压一下忽大忽小，再整体调到 target，最后限住峰值不爆音。
+    返回 ffmpeg 滤镜；target 是 0、没有声音或太安静时返回 ""（不动）"""
+    if not target:
+        return ""
+
+    def loud(af):
+        r = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-f", "concat", "-safe", "0", "-i", lst, "-map", "0:a:0?",
+                            "-af", af + "ebur128", "-f", "null", "-"], capture_output=True, **plat.TEXT)
+        m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+        return float(m[-1]) if r.returncode == 0 and m else None
+
+    now = loud("")
+    if now is None or now < -50:
+        return ""
+    squeeze = f"acompressor=threshold={max(-60, now - 2):.1f}dB:ratio=2.5:attack=8:release=120"
+    limit = "alimiter=limit=0.84:attack=4:release=60:level=disabled,aresample=48000"
+    gain = target - (loud(squeeze + ",") or now)
+    # 限峰值会吃掉一点响度，按实际结果再补一次
+    got = loud(f"{squeeze},volume={gain:.2f}dB,{limit},")
+    if got is not None:
+        gain += max(-2, min(3, target - got))
+    print(f"统一响度：{now:.1f} → {target:g} LUFS")
+    return f"{squeeze},volume={gain:.2f}dB,{limit}"
+
+
 def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
     """每个保留区间单独编码（从区间开头附近跳进去解码，不用从头读整条视频），
     再无损拼接，最后统一编码一次音频。比一条大滤镜快很多，也不占大量内存。"""
@@ -313,6 +348,7 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
     W, H, fps_s, fps = probe_video(ffprobe, clips[0]["path"])
     multi = len(clips) > 1
     fade = cfg["fade_ms"] / 1000
+    speed = float(cfg.get("speed") or 1)
     if cfg["video_codec"] == "h264_videotoolbox":
         venc = ["-c:v", "h264_videotoolbox", "-b:v", cfg["videotoolbox_bitrate"]]
     else:
@@ -324,7 +360,7 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
         c = clips[b["clip"]]
         s = b["cut_start"] - c["start"]
         # 时长取整到整帧，音频和画面一样长，拼起来不会越拼越不同步
-        d = max(1, round((b["cut_end"] - b["cut_start"]) * fps)) / fps
+        d = max(1, round((b["cut_end"] - b["cut_start"]) / speed * fps)) / fps
         vf = f"fps={fps_s}"
         if multi:   # 多段视频尺寸可能不同：统一成第一段的尺寸，等比缩放加黑边
             vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,"
@@ -332,6 +368,9 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
         af = "aresample=48000"
         if fade > 0 and d > fade * 3:
             af += f",afade=t=in:d={fade},afade=t=out:st={d - fade:.4f}:d={fade}"
+        if speed != 1:
+            vf = f"setpts=PTS/{speed}," + vf
+            af = f"atempo={speed}," + af
         seg = os.path.join(tmp, f"{i:04d}.mkv")
         cmd = [ffmpeg, "-v", "error", "-y", "-ss", f"{s:.4f}", "-i", c["path"], "-t", f"{d:.4f}",
                "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, "-af", af,
@@ -374,8 +413,9 @@ def render(ffmpeg, clips, blocks, out, cfg, workdir=None):
         lst = os.path.join(tmp, "list.txt")
         with open(lst, "w", encoding="utf-8") as f:
             f.writelines("file '%s'\n" % seg.replace("\\", "/") for seg, _ in jobs)   # Windows 的反斜杠换成 /
+        level = level_filter(ffmpeg, lst, float(cfg.get("loudness") or 0))
         r = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst,
-                            "-map", "0:v", "-map", "0:a?", "-c:v", "copy",
+                            "-map", "0:v", "-map", "0:a?", "-c:v", "copy", *(["-af", level] if level else []),
                             "-c:a", "aac", "-b:a", cfg["audio_bitrate"],
                             "-movflags", "+faststart", whole], capture_output=True, **plat.TEXT)
         if r.returncode != 0:
@@ -408,12 +448,17 @@ def sweep_tmp():
             plat.rmtree(d) if os.path.isdir(d) else plat.rm(d)
 
 
-def write_outputs(base, segs, blocks, clips, mode, cfg, defer=False):
-    """写新字幕和报告，返回成片时长。defer=True：先不写，把（路径, 内容）一起返回，
+def write_outputs(base, segs, blocks, clips, mode, cfg, defer=False, subs=None):
+    """写新字幕和报告，返回成片时长。subs：AI 校对、断好句的字幕行，没有就一句一行。defer=True：先不写，把（路径, 内容）一起返回，
     等成片渲染成功了再写——渲染被中断时，视频旁边什么都不留。"""
     todo = []
+    speed = float(cfg.get("speed") or 1)
+
     # 新时间轴字幕
     def out_time(t):
+        return cut_time(t) / speed
+
+    def cut_time(t):
         off = 0.0
         for b in blocks:
             if t < b["cut_start"]:
@@ -424,15 +469,23 @@ def write_outputs(base, segs, blocks, clips, mode, cfg, defer=False):
         return off
 
     lines, n = [], 1
-    for s in segs:
+    for s in subs or segs:
         if not s["keep"]:
             continue
-        a, z = out_time(s["start"]), out_time(s["end"])
-        if z - a < 0.05:
-            continue
-        lines.append(f"{n}\n{fmt_ts(a)} --> {fmt_ts(z)}\n{s['text']}\n")
-        n += 1
-    offset = sum(b["cut_end"] - b["cut_start"] for b in blocks)
+        parts = [(s["start"], s["end"], s["text"])]
+        if s.get("fixed"):                   # AI 校对过的：按断好的短句拆开，首尾还用整句的时间
+            got = review.cues(s["text"], s.get("ct") or [], s["fixed"])
+            if got:
+                got[0] = (s["start"], *got[0][1:])
+                got[-1] = (*got[-1][:1], s["end"], got[-1][2])
+                parts = got
+        for a, z, text in parts:
+            a, z = out_time(a), out_time(z)
+            if z - a < 0.05:
+                continue
+            lines.append(f"{n}\n{fmt_ts(a)} --> {fmt_ts(z)}\n{text}\n")
+            n += 1
+    offset = sum(b["cut_end"] - b["cut_start"] for b in blocks) / speed
     todo.append((base + cfg["output_suffix"] + ".srt", "\n".join(lines)))
     # 报告
     multi = len(clips) > 1
@@ -451,6 +504,10 @@ def write_outputs(base, segs, blocks, clips, mode, cfg, defer=False):
         where = f"片段{s['clip'] + 1} {fmt_ts(s['start'] - c['start'])}" if multi else fmt_ts(s["start"])
         rep.append(f"[{tag}] #{i:<3} {where}  {s['text']}"
                    + (f"    ← {s['why']}" if s["why"] else ""))
+    typos = [(s["text"], s["fixed"].replace("/", "")) for s in subs or [] if s.get("fixed")]
+    typos = [(a, b) for a, b in typos if re.sub(r"\s", "", a) != re.sub(r"\s", "", b)]
+    if typos:
+        rep += ["", "字幕改过的错字："] + [f"  {a} → {b}" for a, b in typos]
     rep += ["", "保留区间（各片段自己的时间）：" if multi else "保留区间（原视频时间）："]
     for b in blocks:
         c = clips[b["clip"]]
@@ -470,7 +527,7 @@ def write_files(todo):
 
 
 # ---------------------------------------------------------------- 入口
-def pick_files(args):
+def pick_files(args, folder=None, heard=None):
     if not args:
         print("把视频拖进这个窗口（可以多段；有剪映字幕可以一起拖，没有会在本机自动识别），然后回车：")
         args = plat.split_paths(input("> ").strip())
@@ -483,9 +540,9 @@ def pick_files(args):
         guess = [os.path.splitext(v)[0] + ".srt" for v in videos]
         if not all(os.path.exists(g) for g in guess) and asr_available():
             cfg = load_config()
-            for v, g in zip(videos, guess):
+            for i, (v, g) in enumerate(zip(videos, guess)):
                 if not os.path.exists(g):
-                    asr.transcribe_to_file(v, cfg)
+                    guess[i] = asr.transcribe_to_file(v, cfg, folder=folder, heard=heard)
         if all(os.path.exists(g) for g in guess):
             srts = guess
         else:
@@ -503,8 +560,48 @@ def main():
     dry = "--dry-run" in argv
     argv = [a for a in argv if a != "--dry-run"]
     cfg = load_config()
+    opt = {}
+    for k in ("--review", "--script", "--speed", "--loudness", "--out"):
+        if k in argv:
+            i = argv.index(k)
+            if i + 1 >= len(argv):
+                sys.exit(f"{k} 后面要写内容")
+            opt[k[2:]] = argv[i + 1]
+            del argv[i:i + 2]
+    cfg.update({k: v for k, v in opt.items() if k not in ("out", "script")})
+    try:
+        cfg["speed"] = float(cfg.get("speed") or 1)
+    except ValueError:
+        sys.exit("--speed 要写数字，比如 1.1")
+    if not 0.5 <= cfg["speed"] <= 2:
+        sys.exit("--speed 只能在 0.5 到 2 之间")
+    try:
+        cfg["loudness"] = float(cfg.get("loudness") or 0)
+    except ValueError:
+        sys.exit("--loudness 要写数字，比如 -14")
+    if cfg["loudness"] and not -40 <= cfg["loudness"] <= -8:
+        sys.exit("--loudness 只能在 -40 到 -8 之间，0 是不动")
+    ask = None
+    if cfg.get("review"):
+        if cfg["review"] not in ("claude", "gpt"):
+            sys.exit("--review 只能是 claude 或 gpt")
+        from paipian import ai
+        ask = lambda prompt: ai.ask(cfg["review"], prompt)  # noqa: E731
+    script = ""
+    if opt.get("script"):
+        try:
+            with open(os.path.expanduser(opt["script"]), encoding="utf-8-sig") as f:
+                script = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            sys.exit(f"稿子打不开：{e}")
+        if not ask:
+            sys.exit("--script 要和 --review gpt（或 claude）一起用")
     ffmpeg, ffprobe = find_bin("ffmpeg"), find_bin("ffprobe")
-    videos, srts = pick_files(argv)
+    if opt.get("out"):
+        opt["out"] = os.path.abspath(os.path.expanduser(opt["out"]))
+        os.makedirs(opt["out"], exist_ok=True)
+    heard = {}
+    videos, srts = pick_files(argv, opt.get("out"), heard)
     print("视频（按此顺序拼接）：" if len(videos) > 1 else "视频：")
     for v in videos:
         print("  " + v)
@@ -527,21 +624,39 @@ def main():
     words = []
     if cfg.get("align_with_asr", True) and asr_available():
         for c in clips:
-            print(f"校准下刀点：{os.path.basename(c['path'])}（用本机识别每个字的时间，要等一会）")
+            if c["path"] not in heard:
+                print(f"校准下刀点：{os.path.basename(c['path'])}（用本机识别每个字的时间，要等一会）")
             words += [dict(w, start=w["start"] + c["start"], end=w["end"] + c["start"])
-                      for w in asr.transcribe_words(c["path"], cfg, log=lambda *a: None)]
+                      for w in heard.get(c["path"]) or asr.transcribe_words(c["path"], cfg, log=lambda *a: None)]
     if words:
         align.fix_timeline(segs, words)
     n_al = align.refine(segs, words, env, cfg)
     if words:
         print(f"  {n_al}/{len(segs)} 句对上了逐字时间")
-    segs = retake.plan(segs, env, cfg)
+    if ask:
+        print(f"AI 复查：{ai.NAMES[cfg['review']]} 正在通读逐字稿（只发文字，一般 20 秒左右）…", flush=True)
+    segs = retake.plan(segs, env, cfg, review.editor(ask, script=script) if ask else None)
+    subs = None
+    if ask:
+        try:
+            subs = review.join(segs)
+            fix = review.proofread([s["text"] for s in subs], ask, str(cfg.get("asr_hotwords") or ""), script)
+            for s in subs:
+                s["fixed"] = fix.get(s["text"].strip())
+                if s["fixed"] and re.sub(r"[/\s]", "", s["fixed"]) != re.sub(r"\s", "", s["text"]):
+                    print(f"  改错字：{s['text']} → {s['fixed'].replace('/', '')}")
+        except ValueError as e:
+            print(f"  字幕没校对成：{e}")
+            subs = None
     blocks = build_blocks(segs, sil, clips, cfg)
     if not blocks:
         sys.exit("所有内容都被判为重复，检查一下字幕或调高 rt_cover。")
 
     base = os.path.splitext(videos[0])[0] + (f"_等{len(videos)}段" if len(videos) > 1 else "")
-    total, todo = write_outputs(base, segs, blocks, clips, mode, cfg, defer=True)
+    if opt.get("out"):
+        os.makedirs(opt["out"], exist_ok=True)
+        base = os.path.join(opt["out"], os.path.basename(base))
+    total, todo = write_outputs(base, segs, blocks, clips, mode, cfg, defer=True, subs=subs)
     deleted = [s for s in segs if not s["keep"]]
     print(f"删掉 {len(deleted)} 处旧版本，成片约 {total:.1f} 秒（原片 {duration:.1f} 秒）。")
     for s in deleted:

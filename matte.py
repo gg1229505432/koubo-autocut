@@ -6,11 +6,13 @@
 用 Robust Video Matting（RVM，resnet50）在本机显卡上逐帧算透明度，全部在本机运行。
 第一次用会从 RVM 官方 GitHub 发布页下载模型（约 103 MB），放在 ~/.cache/autocut-matte/。
 
-  python3 matte.py 成片.mp4 [输出.mov] [--quality fine|std] [--fps 30] [--format prores|hevc]
+  python3 matte.py 成片.mp4 [输出.mov] [--quality fine|std|fast] [--fps 30] [--format prores|hevc]
 
-  --quality  fine = 精细（默认，发丝更干净，慢一倍）；std = 标准
+  --quality  fine = 精细（默认，发丝更干净，慢一倍）；std = 标准；
+             fast = 快速（比标准快三成，头发轮廓圆滑些、翘出去的发丝少些；一键出片换背景用）
   --fps      输出帧率；不写就和成片一样。60 帧的成片写 30 能快一倍、文件小一半
-  --format   prores = ProRes 4444（默认，剪辑软件都认，文件大）；hevc = HEVC 透明（文件小很多）
+  --format   prores = ProRes 4444（默认，剪辑软件都认，文件大）；hevc = HEVC 透明（文件小很多）；
+             pair = 左边是颜色、右边是透明度的普通 H.264（一键出片换背景用：省一遍转码，不占 GB 级的临时文件；剪辑软件不当它是透明素材）
 
 网页版点「导出透明视频」走的也是这个文件（server.py 用 --worker 调用）。
 """
@@ -44,10 +46,11 @@ CACHE = os.path.expanduser("~/.cache/autocut-matte")
 MODEL = os.path.join(CACHE, "rvm_resnet50_fp32.torchscript")
 
 # 透明度是在缩小的图上算、再回到原尺寸精修的：长边缩到这么多像素。越大发丝越准，越慢
-LONG_SIDE = {"std": 480, "fine": 768}
+LONG_SIDE = {"fast": 384, "std": 480, "fine": 768}
 STD_FPS = (23.976, 24, 25, 29.97, 30, 50, 59.94, 60)
 # 每个像素每帧大约占多少字节（实测），用来估文件大小
 BYTES_PX = {"prores": 0.16, "hevc": 0.024}
+FORMATS = (*BYTES_PX, "pair")
 
 
 def available():
@@ -195,6 +198,10 @@ def run(src, out, quality="fine", fps=None, fmt="prores", report=lambda d: None)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         net = torch.jit.load(MODEL, map_location="cpu").eval().to(dev)
+    # Mac 显卡上用半精度：模型快两三成，透明度和全精度最多差 5/255，看不出来。N 卡没实测过，先不动
+    half = dev.type == "mps"
+    if half:
+        net.half()
 
     # 颜色：按成片自己标的矩阵转成 RGB，输出时再转回去并标上，别让画面偏色
     known = ("bt709", "smpte170m", "bt470bg", "bt2020nc")
@@ -208,7 +215,14 @@ def run(src, out, quality="fine", fps=None, fmt="prores", report=lambda d: None)
          "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=elog)
     tags = ["-color_primaries", pri, "-color_trc", trc, "-colorspace", mat, "-color_range", "tv"]
     mark = f"setparams=color_primaries={pri}:color_trc={trc}:colorspace={mat}:range=tv"   # 把色彩信息标在每一帧上
-    if fmt == "hevc":
+    if fmt == "pair":
+        # 和以前「先存 ProRes 4444、再拆成颜色 | 透明度」得到的一样，只是不落地那份大文件
+        h264 = (["-c:v", "h264_videotoolbox", "-b:v", "26M", "-allow_sw", "1"] if plat.IS_MAC
+                else ["-c:v", "libx264", "-crf", "17", "-preset", "fast"])
+        venc = ["-vf", f"scale=out_color_matrix={mat}:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=yuva444p,"
+                       f"split[c][m];[c]format=yuv420p[c1];[m]alphaextract,format=yuv420p[m1];[c1][m1]hstack,{mark}",
+                *h264, "-pix_fmt", "yuv420p"]
+    elif fmt == "hevc":
         br = max(4_000_000, int(w * h * rate * 0.13))
         venc = ["-vf", "format=bgra", "-c:v", "hevc_videotoolbox",       # 颜色转换交给系统编码器自己做
                 "-alpha_quality", "0.9", "-b:v", str(br), "-tag:v", "hvc1"]
@@ -216,10 +230,11 @@ def run(src, out, quality="fine", fps=None, fmt="prores", report=lambda d: None)
         # 编码器只给 4 个线程：占满 CPU 反而拖慢显卡上的模型
         venc = ["-vf", f"scale=out_color_matrix={mat}:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=yuva444p10le,{mark}",
                 "-threads", "4", "-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "16", "-vendor", "apl0", "-qscale:v", "11"]
-    aenc = ["-c:a", "copy"] if info["acodec"] in ("aac", "pcm_s16le", "pcm_s24le", "alac") else ["-c:a", "aac", "-b:a", "192k"]
+    aenc = (["-c:a", "aac", "-b:a", "256k"] if fmt == "pair"
+            else ["-c:a", "copy"] if info["acodec"] in ("aac", "pcm_s16le", "pcm_s24le", "alac") else ["-c:a", "aac", "-b:a", "192k"])
     enc = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", str(rate), "-i", "-",
-         "-i", src, "-map", "0:v:0", "-map", "1:a:0?", *venc, *tags, *aenc, "-f", "mov", out],
+         "-i", src, "-map", "0:v:0", "-map", "1:a:0?", *venc, *tags, *aenc, "-f", "mp4" if fmt == "pair" else "mov", out],
         stdin=subprocess.PIPE, stderr=elog)
     procs = [dec, enc]
     _LIVE["procs"] += procs
@@ -278,7 +293,8 @@ def run(src, out, quality="fine", fps=None, fmt="prores", report=lambda d: None)
                 if item is None or errs:
                     break
                 buf, k = item
-                x = torch.frombuffer(buf, dtype=torch.uint8).to(dev).view(k, h, w, 3).permute(0, 3, 1, 2).float().div_(255)
+                x = torch.frombuffer(buf, dtype=torch.uint8).to(dev).view(k, h, w, 3).permute(0, 3, 1, 2)
+                x = (x.half() if half else x.float()).div_(255)
                 if k == 1:
                     fgr, pha, *rec = net(x, *rec, ratio)
                 else:
@@ -346,7 +362,7 @@ def main(argv):
             opts[a[2:]] = next(it, None)
         else:
             files.append(a)
-    if not files or opts["quality"] not in LONG_SIDE or opts["format"] not in BYTES_PX:
+    if not files or opts["quality"] not in LONG_SIDE or opts["format"] not in FORMATS:
         print(__doc__)
         return 1
     if not available():

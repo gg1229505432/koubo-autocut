@@ -289,9 +289,16 @@ def transcribe(video, cfg=None, log=print, cache=None):
                      cfg.get("asr_split_gap", 0.3), cfg.get("asr_max_chars", 24))
 
 
-def transcribe_to_file(video, cfg=None, log=print):
-    sents = transcribe(video, cfg, log)
+def transcribe_to_file(video, cfg=None, log=print, folder=None, heard=None):
+    """folder：字幕放到哪个文件夹，不写就放在视频旁边。heard：把逐字时间也记进这个字典，后面校准不用再识别一遍"""
+    cfg = cfg or {}
+    words = transcribe_words(video, cfg, log)
+    if heard is not None:
+        heard[video] = words
+    sents = sentences(words, cfg.get("asr_split_gap", 0.3), cfg.get("asr_max_chars", 24))
     out = os.path.splitext(video)[0] + ".srt"
+    if folder:
+        out = os.path.join(folder, os.path.basename(out))
     with open(out, "w", encoding="utf-8") as f:
         f.write(to_srt(sents))
     log(f"  识别出 {len(sents)} 句 → {out}")
